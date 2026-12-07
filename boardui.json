@@ -1,0 +1,16 @@
+{
+  "paths": {
+    "components": "app/components",
+    "utils": "app/utils",
+    "hooks": "app/hooks",
+    "styles": "app/styles",
+    "lib": "app/lib"
+  },
+  "aliases": {
+    "components": "@/components",
+    "utils": "@/utils",
+    "hooks": "@/hooks",
+    "styles": "@/styles",
+    "lib": "@/lib"
+  }
+}
