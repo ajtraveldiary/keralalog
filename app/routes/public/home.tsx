@@ -1,10 +1,13 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
+import { env } from "cloudflare:workers";
 
 import type { Route } from "./+types/home";
 import { formatCount, formatRupees } from "@/lib/format";
+import { EntryCard } from "@/components/site/entry-card";
 import { getDashboard, type HarmFigure, type RankedRow } from "@/lib/server/dashboard.server";
-import { pageMeta } from "@/lib/site";
+import { latestPublicEntries } from "@/lib/server/public-queries.server";
+import { pageMeta, PUBLIC_CACHE_CONTROL } from "@/lib/site";
 import { cx } from "@/utils/cx";
 
 export function meta() {
@@ -12,12 +15,17 @@ export function meta() {
 }
 
 export async function loader() {
-  return getDashboard();
+  const [dashboard, latest] = await Promise.all([getDashboard(), latestPublicEntries(env.DB)]);
+  return { ...dashboard, latest };
+}
+
+export function headers() {
+  return { "Cache-Control": PUBLIC_CACHE_CONTROL };
 }
 
 /** The home page is the dashboard: figures first, no intro text (user rule in CLAUDE.md). */
 export default function Dashboard({ loaderData }: Route.ComponentProps) {
-  const { verifiedEntries, harm, byCategory, byDepartment, byDistrict, monthly, responseRate } = loaderData;
+  const { verifiedEntries, harm, byCategory, byDepartment, byDistrict, monthly, responseRate, latest } = loaderData;
 
   return (
     <div className="flex flex-col gap-8">
@@ -77,10 +85,36 @@ export default function Dashboard({ loaderData }: Route.ComponentProps) {
             </p>
           )}
         </Panel>
-        <Panel title="Latest entries" id="latest">
-          <NoData />
-        </Panel>
       </div>
+
+      <section aria-labelledby="latest-heading" className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="latest-heading" className="text-headline-semibold text-text-primary">
+            Latest entries
+          </h2>
+          {latest.length > 0 ? (
+            <Link
+              to="/search"
+              className="rounded-sm text-body-2-medium text-text-secondary underline-offset-4 outline-none hover:text-text-primary hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+            >
+              All entries
+            </Link>
+          ) : null}
+        </div>
+        {latest.length === 0 ? (
+          <div className="flex min-h-24">
+            <NoData />
+          </div>
+        ) : (
+          <ul className="grid gap-3 md:grid-cols-2">
+            {latest.map((entry) => (
+              <li key={entry.id} className="flex">
+                <EntryCard entry={entry} headingLevel={3} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

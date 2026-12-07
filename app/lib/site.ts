@@ -18,3 +18,18 @@ export function pageMeta(page?: string, description: string = SITE_DESCRIPTION) 
     { name: "description", content: description },
   ];
 }
+
+/**
+ * Cache-Control for public pages. Kept short so an approval, a correction or
+ * a hidden name reaches readers within a minute (build plan step 5).
+ */
+export const PUBLIC_CACHE_CONTROL = "public, max-age=60";
+
+/** A description cut to about 160 characters at a word, for `meta`. */
+export function shortDescription(text: string | null | undefined, max = 160): string | undefined {
+  const clean = text?.replace(/\s+/g, " ").trim();
+  if (!clean) return undefined;
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max - 1);
+  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max / 2)).replace(/[,;:.\s]+$/, "")}…`;
+}

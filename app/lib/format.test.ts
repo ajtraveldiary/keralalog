@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { formatCount, formatRupees } from "./format";
+import { formatCount, formatDate, formatRupees } from "./format";
+
+describe("formatDate", () => {
+  it("writes ISO dates and timestamps as day, short month and year", () => {
+    expect(formatDate("2026-11-18")).toBe("18 Nov 2026");
+    expect(formatDate("2026-05-02T23:10:00.000Z")).toBe("2 May 2026");
+  });
+});
 
 describe("formatCount", () => {
   it("uses Indian digit grouping", () => {

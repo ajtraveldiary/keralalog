@@ -26,3 +26,17 @@ p,
 li {
   text-wrap: pretty;
 }
+
+/* Full page loads cross-fade (build plan decisions: CSS view transitions
+ * only, no animation library). Off for readers who ask for less motion. */
+@view-transition {
+  navigation: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+}

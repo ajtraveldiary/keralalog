@@ -46,3 +46,18 @@ This project uses BoardUI (React + Tailwind CSS v4, source-owned components unde
 - Focus states: `outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring`.
 
 When unsure about a token, a component's API, or working example code, ask the BoardUI MCP server: `get_theme`, `get_component`, `get_usage_examples`.
+
+## BoardUI free tier only
+
+This project uses BoardUI's free, MIT-licensed tier and no Pro components, blocks, templates or chart cards. "Install it" above means a free component: a Pro component's boardui.com page says "is part of BoardUI Pro". The audit of which elements are free is in `BUILD-PLAN.md` ("BoardUI free-tier audit").
+
+For each UI element, use the first option that works:
+
+1. A free BoardUI component (`npx boardui@latest add <name>`).
+2. Plain semantic HTML styled with BoardUI tokens, for anything static (cards, breadcrumbs, timelines, stat tiles on public pages, empty states). Prefer this on public reading pages to keep them light.
+3. React Aria Components used directly, styled with BoardUI semantic tokens, composite type utilities, `cx()` and logical properties, for interactive elements BoardUI has only in Pro. Put them next to the BoardUI components with the same conventions (`components/base/<name>/<name>.tsx`, kebab-case files, named exports, `@/` imports).
+4. One MIT-licensed component copied from shadcn/ui or Tremor, restyled to BoardUI tokens and `cx()`, with a header comment naming its source URL, licence and copy date.
+
+Never install a second design system or component package (`@tremor/react`, `shadcn init`, MUI, Mantine), use effect libraries (Magic UI, Aceternity), or use BoardUI Pro code, including code copied from boardui.com. Record every file copied under option 4 in `THIRD_PARTY_NOTICES.md`.
+
+Charts go through the Recharts wrapper in `components/base/chart/` (see the decisions table in `BUILD-PLAN.md`), with `chart-1` … `chart-5` colours; read the dataviz skill first. Use `tabular-nums` on every figure and table of numbers.

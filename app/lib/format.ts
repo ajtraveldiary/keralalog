@@ -7,6 +7,14 @@ export function formatCount(value: number): string {
   return countFormat.format(value);
 }
 
+const dateFormat = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/** "2026-11-18" (or a full timestamp) → "18 Nov 2026". */
+export function formatDate(iso: string): string {
+  const date = new Date(iso.length === 10 ? `${iso}T00:00:00Z` : iso);
+  return Number.isNaN(date.getTime()) ? iso : dateFormat.format(date);
+}
+
 const CRORE = 10_000_000;
 const LAKH = 100_000;
 

@@ -8,6 +8,11 @@ export default [
   // Public site: header, footer and every reader-facing page.
   layout("routes/public/layout.tsx", [
     index("routes/public/home.tsx"),
+    route("entries/:slug", "routes/public/entry.tsx"),
+    route("categories/:slug", "routes/public/place.tsx", { id: "public-category" }),
+    route("departments/:slug", "routes/public/place.tsx", { id: "public-department" }),
+    route("districts/:slug", "routes/public/place.tsx", { id: "public-district" }),
+    route("search", "routes/public/search.tsx"),
     route("about", "routes/public/about.tsx"),
     route("legal", "routes/public/legal.tsx"),
     // Any unknown address renders a 404 inside the public layout.
