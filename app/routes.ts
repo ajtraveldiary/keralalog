@@ -1,3 +1,24 @@
-import { type RouteConfig, index } from "@react-router/dev/routes";
+import { type RouteConfig, index, layout, prefix, route } from "@react-router/dev/routes";
 
-export default [index("routes/home.tsx")] satisfies RouteConfig;
+export default [
+  // Public site: header, footer and every reader-facing page.
+  layout("routes/public/layout.tsx", [
+    index("routes/public/home.tsx"),
+    route("about", "routes/public/about.tsx"),
+    route("legal", "routes/public/legal.tsx"),
+    // Any unknown address renders a 404 inside the public layout.
+    route("*", "routes/public/not-found.tsx"),
+  ]),
+
+  // Admin and volunteer area: Cloudflare Access, checked again by the layout's middleware.
+  ...prefix("admin", [
+    layout("routes/admin/layout.tsx", [
+      index("routes/admin/home.tsx"),
+      route("entries/new", "routes/admin/entry-new.tsx"),
+      route("entries/:id", "routes/admin/entry-edit.tsx"),
+      route("entries/:id/evidence", "routes/admin/entry-evidence.tsx"),
+      route("ministers", "routes/admin/ministers.tsx"),
+      route("*", "routes/admin/not-found.tsx"),
+    ]),
+  ]),
+] satisfies RouteConfig;

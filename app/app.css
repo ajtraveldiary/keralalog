@@ -1,8 +1,28 @@
 /* BoardUI foundations: Tailwind v4, theme tokens and typography. */
 @import "./styles/globals.css";
 
-/* BoardUI's theme reads its typeface from --font-inter.
- * Inter itself is loaded in app/root.tsx (links). */
+/* BoardUI's theme reads its typeface from --font-inter. Both faces are
+ * self-hosted through @fontsource-variable (imported in app/root.tsx).
+ * Inter has no Malayalam glyphs, so Malayalam text falls through to
+ * Noto Sans Malayalam. */
 :root {
-  --font-inter: "Inter";
+  --font-inter: "Inter Variable", "Noto Sans Malayalam Variable";
+}
+
+/* Keep fallback and mixed-script text at Inter's x-height, so a font swap
+ * or a Malayalam word inside English text does not jump in size. */
+body {
+  font-size-adjust: from-font;
+}
+
+/* Short headings wrap evenly; body copy avoids one-word last lines. */
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p,
+li {
+  text-wrap: pretty;
 }

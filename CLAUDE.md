@@ -5,20 +5,32 @@ A public, sourced record of governance failures under the current Kerala governm
 - What the site is, its inclusion rules and features: [README.md](README.md)
 - The full design (data model, Gemini output, evidence rules, legal checklist): [Kerala Log — Project Plan.md](Kerala%20Log%20%E2%80%94%20Project%20Plan.md)
 
-Read the plan's relevant section before building a feature; it is the source of truth for scope and naming.
+- How to build it, step by step (files, bindings, skills to use, done-when checks): [BUILD-PLAN.md](BUILD-PLAN.md)
+
+Read the plan's relevant section before building a feature; it is the source of truth for scope and naming. Follow the build plan's step for the order, conventions and which skills to load.
 
 ## UI rules
 
 @AGENTS.md
+
+Site rules from the user:
+
+- The home page (`/`) is the dashboard: a first-time visitor sees the figures first, with no intro text above them.
+- Help text, explanations and disclaimers never sit on the page as paragraphs. They live on their own pages (`/about`, `/legal`) and are reached through very small text links (`text-caption-1`, tertiary text colour), mainly in the footer.
 
 Paths in those rules are relative to `app/`: components live in `app/components/`, and `@/` maps to `app/` (see `boardui.json` and `tsconfig.cloudflare.json`). `.cursor/rules/boardui.mdc` holds the same rules for Cursor; keep the two in step if either changes.
 
 ## Stack
 
 - React Router v8 in framework mode, SSR on, running on Cloudflare Workers (`workers/app.ts`, `wrangler.jsonc`) through `@cloudflare/vite-plugin`.
-- React 19, Tailwind CSS v4, BoardUI components, `react-aria-components`, `@remixicon/react`.
+- React 19, Tailwind CSS v4, BoardUI components, `react-aria-components`, `@remixicon/react`, `zod` for validation, `jose` for the Access JWT, `@internationalized/date` (keep one version; the date picker breaks with two) and `motion` (BoardUI toasts).
+- Fonts are self-hosted through `@fontsource-variable/inter` and `@fontsource-variable/noto-sans-malayalam` (imported in `app/root.tsx`). Don't load fonts or other assets from third-party hosts.
+- Dark mode follows the system setting: an inline script in `app/root.tsx` toggles BoardUI's `.dark` class.
 - Worker bindings are read with `import { env } from "cloudflare:workers"`. Types for them come from `wrangler types` into `worker-configuration.d.ts` (generated, git-ignored).
-- Planned, not yet wired up: D1 (database), R2 (posters), Queues and Cron Triggers (Wayback archiving), Cloudflare Access (admin and volunteer logins), Turnstile, Gemini API, Wayback Machine SPN2 API, YouTube oEmbed.
+- Bindings: `DB` (D1 database `kerala-log`, migrations in `migrations/`; no `database_id` yet, so it is local-only until the first deploy provisions it).
+- Vars: `ACCESS_TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`) and `ACCESS_AUD` (the Access application's audience tag). Both are empty now: production refuses every `/admin` request until they are set. In `npm run dev` with them empty you are signed in as `dev@localhost`.
+- `/admin` auth: the admin layout's `requireAdmin` middleware (`lib/server/admin-context.server.ts`) verifies the `Cf-Access-Jwt-Assertion` JWT with `jose` (`ctx.access` isn't available because the Vite plugin adds Static Assets) and refuses non-GET requests whose `Origin` isn't the site's. Every admin loader and action reads the user with `getAdminUser(context)`; every write goes in `audit_log`.
+- Planned, not yet wired up: R2 (posters), Queues and Cron Triggers (Wayback archiving), Turnstile, Gemini API, Wayback Machine SPN2 API, YouTube oEmbed.
 - Browser target: Baseline 2024.
 
 ## Commands
@@ -26,25 +38,41 @@ Paths in those rules are relative to `app/`: components live in `app/components/
 | Task | Command |
 | --- | --- |
 | Dev server (port 5173) | `npm run dev` |
+| Apply D1 migrations to the local database | `npx wrangler d1 migrations apply kerala-log --local` |
 | Type check (also regenerates Worker and route types) | `npm run typecheck` |
 | Production build | `npm run build` |
 | Regenerate Worker types after editing `wrangler.jsonc` | `npm run cf-typegen` |
+| Tests (Vitest inside the Workers runtime via `@cloudflare/vitest-plugin`) | `npm test` |
 | Deploy | `npm run deploy` (only when the user asks) |
 
-There are no tests or linter yet. Run `npm run typecheck` after code changes.
+Tests live next to the code as `*.test.ts` under `app/` or `workers/`; they see the real bindings with isolated storage, and `test/apply-migrations.ts` applies `migrations/` first. Don't import `cloudflare:test` or anything that loads React's CJS build (including `@remixicon/react`) in tests: it breaks the Workers runtime. There is no linter yet. Run `npm run typecheck` and `npm test` after code changes.
 
 ## Layout
 
 ```
 app/
-  root.tsx          HTML shell, fonts, error boundary
-  routes.ts         route table
-  routes/           route modules (home.tsx is still the starter page)
-  components/base/  BoardUI components (only buttons so far)
+  root.tsx          HTML shell, fonts, colour-scheme script, DirectionProvider, last-resort error page
+  routes.ts         route table: public layout (/ dashboard, /about, /legal, 404) and admin layout
+                    (/admin list, entries/new, entries/:id, entries/:id/evidence, ministers, 404)
+  routes/public/    reader-facing pages inside the site header and footer
+  routes/admin/     admin pages, behind requireAdmin
+  components/base/  BoardUI components (buttons, input, textarea, select, combobox, checkbox, radio,
+                    date-picker, number-field, badges, table, tabs, segmented-control, toast, …)
+  components/foundations/  BoardUI DirectionProvider and other foundations
+  components/admin/ entry form, form fields (labels, errors, ErrorSummary), evidence panel, status chip
+  components/site/  SiteHeader (wordmark, tagline, optional nav) and SiteFooter (small help/legal links)
+  lib/site.ts       site name, tagline, pageTitle() and pageMeta() for route `meta`
+  lib/format.ts     Indian number and rupee formats (lakh, crore)
+  lib/fields.ts     extra-field definitions (zod) for entry types and categories
+  lib/entry-vocabulary.ts  entry types, statuses, outcomes, evidence types and other fixed lists
+  lib/server/       server-only modules (*.server.ts): access, entries, evidence rules, ministers,
+                    reference data, form parsing; dashboard.server.ts returns empty figures until step 7
+migrations/         D1 schema: 0001 reference tables, 0002 entries and audit_log, 0003 seed data
+test/               Vitest setup (applies migrations)
   styles/           BoardUI theme.css, typography.css, globals.css
   utils/            cx(), directional-icon, use-dismiss-on-outside-press
-  welcome/          React Router starter screen, to be replaced
 workers/app.ts      Worker entry
+vitest.config.ts    Vitest with the Workers runtime
 .agents/skills/     agent skills (modern-web-guidance, react-router)
 .claude/skills/     modern-web-guidance for Claude Code
 ```
@@ -67,8 +95,12 @@ These come from the plan and must hold in any code that stores or shows entries:
 
 ## Current status
 
-- Scaffold only: React Router + Cloudflare starter with BoardUI foundations installed. No database, bindings or real pages yet.
-- Next up is build-order step 1 in the plan: inclusion policy, D1 schema (categories, departments, agencies, ministers, entry types) and the entry form with evidence rules.
+- Build plan steps 0 and 1 done. The user accepted the build plan's decisions table (zod, Vitest, Workers AI embeddings, ministers from official sources).
+- Step 1: Access auth for `/admin`, D1 schema and seed (14 districts, 50 departments, 10 agencies, 19 categories, 7 inclusion rules), entry form with evidence rules (a YouTube link alone is refused by the form and by a direct POST), review workflow (draft → pending review → approved), ministers page, audit log.
+- Ministers aren't seeded: add them in `/admin/ministers` from the official notification, with its link.
+- Still to confirm: the Malayalam names not taken from the plan (working translations), and the exact date the government took office (`GOVERNMENT_TOOK_OFFICE` in `lib/entry-vocabulary.ts` uses 1 May 2026).
+- The home page is the dashboard layout with empty figures; approved entries don't show publicly until step 2 archives their sources.
+- Next up is build plan step 2.
 
 ## Keeping this file current
 

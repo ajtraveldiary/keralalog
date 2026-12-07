@@ -352,6 +352,8 @@ Figures are disputed between the new government’s white paper and the previous
 
 ## Dashboard
 
+The dashboard is the home page: a first-time visitor sees it before anything else. Explanations, inclusion rules and disclaimers are not shown above or beside it; they sit on separate pages reached through very small text links.
+
 Every dashboard number is a database query over verified incidents, and links to the entries behind it. Gemini only extracts figures from individual articles; it never produces totals.
 
 - **Harm totals:** deaths, injuries, people affected, ₹ lost or misused, ₹ pending, months delayed
@@ -413,7 +415,7 @@ Thirteen kinds of failure reported since the UDF took office were checked agains
 
 ## Language, sharing and legal page
 
-The site opens in a mixed mode that is mostly English with Malayalam where it has the most impact, shares cleanly on WhatsApp, and carries a small legal page in the footer.
+The site opens in a mixed mode that is mostly English with Malayalam where it has the most impact, shares cleanly on WhatsApp, and links to a legal page from a very small footer link.
 
 ### Language modes
 
@@ -433,7 +435,7 @@ The site opens in a mixed mode that is mostly English with Malayalam where it ha
 
 ### Disclaimer and legal page
 
-A short disclaimer line sits in the footer of every page; the full legal page is a small footer link with no visual weight. Get a lawyer to review it before launch; this is not legal advice.
+The disclaimer is not printed on the page: every page's footer carries very small text links (About, What gets recorded, Disclaimer, Legal and privacy) to the pages that hold it. Get a lawyer to review it before launch; this is not legal advice.
 
 - **Disclaimer:** the site only aggregates publicly reported news and official documents; every entry links to its original source; content and posters belong to their outlets; the site is not affiliated with any government body; inclusion is not a finding of guilt, and allegations stay allegations until a court or official finding.
 - **Copyright:** posters and quotes are used, with credit and links, for reporting current events, which Indian copyright law allows as fair dealing; outlets can request removal through the contact address.

@@ -7,8 +7,29 @@
 	"name": "kerala-log",
 	"compatibility_date": "2026-12-01",
 	"main": "./workers/app.ts",
+	/**
+	 * D1 database. Local dev uses a local SQLite copy under .wrangler/.
+	 * No database_id yet: Wrangler provisions the remote database on first deploy
+	 * (or create it with `wrangler d1 create kerala-log` and paste the id here).
+	 * Schema changes only through migrations in ./migrations (build plan step 1).
+	 */
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "kerala-log",
+			"migrations_dir": "migrations"
+		}
+	],
+	/**
+	 * Cloudflare Access for /admin (build plan step 1). Fill these in after
+	 * creating the Access application: the team domain
+	 * ("https://<team>.cloudflareaccess.com") and the application's AUD tag.
+	 * Left empty, every admin request is refused in production; `npm run dev`
+	 * signs you in as dev@localhost instead.
+	 */
 	"vars": {
-		"VALUE_FROM_CLOUDFLARE": "Hello from Cloudflare"
+		"ACCESS_TEAM_DOMAIN": "",
+		"ACCESS_AUD": ""
 	},
 	"observability": {
 		"enabled": true
