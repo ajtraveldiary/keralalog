@@ -18,6 +18,8 @@ export default [
   ...prefix("admin", [
     layout("routes/admin/layout.tsx", [
       index("routes/admin/home.tsx"),
+      route("read", "routes/admin/read-link.tsx"),
+      route("reviews/:id", "routes/admin/review.tsx"),
       route("entries/new", "routes/admin/entry-new.tsx"),
       route("entries/:id", "routes/admin/entry-edit.tsx"),
       route("entries/:id/evidence", "routes/admin/entry-evidence.tsx"),

@@ -28,12 +28,13 @@ Paths in those rules are relative to `app/`: components live in `app/components/
 - Fonts are self-hosted through `@fontsource-variable/inter` and `@fontsource-variable/noto-sans-malayalam` (imported in `app/root.tsx`). Don't load fonts or other assets from third-party hosts.
 - Dark mode follows the system setting: an inline script in `app/root.tsx` toggles BoardUI's `.dark` class.
 - Worker bindings are read with `import { env } from "cloudflare:workers"`. Types for them come from `wrangler types` into `worker-configuration.d.ts` (generated, git-ignored).
-- Bindings: `DB` (D1 database `kerala-log`, migrations in `migrations/`; no `database_id` yet, so it is local-only until the first deploy provisions it); `FILES` (R2 bucket `kerala-log-files`: posters at `posters/<sha256>.webp|jpg`, official-document PDFs at `documents/<sha256>.pdf`); `ARCHIVE_QUEUE` (queue `wayback-archive`, consumed one message at a time by `queue()` in `workers/app.ts`). Cron Trigger every 30 minutes runs `scheduled()` (polls Wayback jobs, re-sends waiting links).
-- Vars: `ACCESS_TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`) and `ACCESS_AUD` (the Access application's audience tag). Both are empty now: production refuses every `/admin` request until they are set. In `npm run dev` with them empty you are signed in as `dev@localhost`. `WAYBACK_API_BASE` (`https://web.archive.org`).
+- Bindings: `DB` (D1 database `kerala-log`, migrations in `migrations/`; no `database_id` yet, so it is local-only until the first deploy provisions it); `FILES` (R2 bucket `kerala-log-files`: posters at `posters/<sha256>.webp|jpg`, official-document PDFs at `documents/<sha256>.pdf`); `ARCHIVE_QUEUE` (queue `wayback-archive`, consumed one message at a time by `queue()` in `workers/app.ts`). Cron Trigger every 30 minutes runs `scheduled()` (polls Wayback jobs, re-sends waiting links). `AI` (Workers AI, `remote: true`: `npm run dev` calls the real, billed service; bge-m3 embeddings for duplicate search, word overlap if it fails; tests run with `remoteBindings: false` and a fake embedder).
+- Vars: `ACCESS_TEAM_DOMAIN` (`https://<team>.cloudflareaccess.com`) and `ACCESS_AUD` (the Access application's audience tag). Both are empty now: production refuses every `/admin` request until they are set. In `npm run dev` with them empty you are signed in as `dev@localhost`. `WAYBACK_API_BASE` (`https://web.archive.org`). `GEMINI_MODEL` (`gemini-3.8-flash`) and `GEMINI_FALLBACK_MODEL` (`gemini-4-carbon`).
 - Secrets: `WAYBACK_ACCESS_KEY` and `WAYBACK_SECRET_KEY` (archive.org S3-style keys) via `wrangler secret put`, or a git-ignored `.dev.vars` locally. Not set yet: `npm run dev` then uses a stand-in (`devSpn2` in `lib/server/spn2.server.ts`) that archives instantly with made-up snapshot links; production without keys leaves links queued until the keys exist.
 - `/admin` auth: the admin layout's `requireAdmin` middleware (`lib/server/admin-context.server.ts`) verifies the `Cf-Access-Jwt-Assertion` JWT with `jose` (`ctx.access` isn't available because the Vite plugin adds Static Assets) and refuses non-GET requests whose `Origin` isn't the site's. Every admin loader and action reads the user with `getAdminUser(context)`; every write goes in `audit_log`.
-- Outside services: Wayback Machine SPN2 (`lib/server/spn2.server.ts`, `lib/server/archive.server.ts`) and YouTube oEmbed (`lib/server/youtube.server.ts`; thumbnails stored as links only, never shown from YouTube's host).
-- Planned, not yet wired up: Turnstile, Gemini API.
+- Secret `GEMINI_API_KEY`, not set yet: `npm run dev` then uses a stand-in (`devGemini` in `lib/server/gemini-dev.server.ts`, model `local-stand-in`) that copies the page title and opening words; production without the key turns off "Read a link".
+- Outside services: Wayback Machine SPN2 (`lib/server/spn2.server.ts`, `lib/server/archive.server.ts`), YouTube oEmbed (`lib/server/youtube.server.ts`; thumbnails stored as links only, never shown from YouTube's host), Gemini `generateContent` with structured JSON output (`lib/server/gemini.server.ts`; no temperature, `thinkingLevel: "low"`), and news sites read by `lib/server/fetch-article.server.ts` (refuses IP addresses, internal names, odd ports; rechecks every redirect).
+- Planned, not yet wired up: Turnstile.
 - Browser target: Baseline 2024.
 
 ## Commands
@@ -57,8 +58,8 @@ Tests live next to the code as `*.test.ts` under `app/` or `workers/`; they see 
 app/
   root.tsx          HTML shell, fonts, colour-scheme script, DirectionProvider, last-resort error page
   routes.ts         route table: /posters/:file and /documents/:file, public layout (/ dashboard, /about,
-                    /legal, 404) and admin layout (/admin list, entries/new, entries/:id,
-                    entries/:id/evidence, files/:kind/:file, ministers, 404)
+                    /legal, 404) and admin layout (/admin list, read, reviews/:id, entries/new,
+                    entries/:id, entries/:id/evidence, files/:kind/:file, ministers, 404)
   routes/public/    reader-facing pages inside the site header and footer
   routes/files/     public copies of stored posters and PDFs, served only while their entry is Verified
   routes/admin/     admin pages, behind requireAdmin
@@ -77,10 +78,14 @@ app/
   lib/server/       server-only modules (*.server.ts): access, entries, evidence rules, ministers,
                     reference data, form parsing, normalise-url, poster-image (Worker-side image checks),
                     evidence-files (R2), archive + spn2 (Wayback), youtube (oEmbed), public-queries
-                    (the Verified rule; the only module public pages read entries through);
+                    (the Verified rule; the only module public pages read entries through),
+                    fetch-article, gemini (+ gemini-dev stand-in), extraction-schema (zod schema and
+                    prompt), validate-extraction (the plan's checks, name removal), embeddings,
+                    duplicates, extractions (read a link, review, save, merge, discard);
                     dashboard.server.ts returns empty figures until step 7
 migrations/         D1 schema: 0001 reference tables, 0002 entries and audit_log, 0003 seed data,
-                    0004 evidence archive status and stored files
+                    0004 evidence archive status and stored files, 0005 extractions,
+                    review_corrections and embeddings
 test/               Vitest setup (applies migrations)
   styles/           BoardUI theme.css, typography.css, globals.css
   utils/            cx(), directional-icon, use-dismiss-on-outside-press
@@ -108,14 +113,16 @@ These come from the plan and must hold in any code that stores or shows entries:
 
 ## Current status
 
-- Build plan steps 0, 1 and 2 done. The user accepted the build plan's decisions table (zod, Vitest, Workers AI embeddings, ministers from official sources).
+- Build plan steps 0, 1, 2 and 3 done (3 still needs its run with the real Gemini key). The user accepted the build plan's decisions table (zod, Vitest, Workers AI embeddings, ministers from official sources).
 - Step 1: Access auth for `/admin`, D1 schema and seed (14 districts, 50 departments, 10 agencies, 19 categories, 7 inclusion rules), entry form with evidence rules (a YouTube link alone is refused by the form and by a direct POST), review workflow (draft → pending review → approved), ministers page, audit log.
 - Ministers aren't seeded: add them in `/admin/ministers` from the official notification, with its link.
 - Still to confirm: the Malayalam names not taken from the plan (working translations), and the exact date the government took office (`GOVERNMENT_TOOK_OFFICE` in `lib/entry-vocabulary.ts` uses 1 May 2026).
 - Step 2: posters (pick, drop or paste; converted to WebP in the browser; the Worker refuses metadata, other formats and duplicates by hash), R2 storage, Wayback archiving through the queue and cron with retries and an admin "Try archiving again", official-document PDFs stored in R2, YouTube oEmbed, AMP/mobile/YouTube link normalisation, and the Verified rule (approved and at least one article or document archived).
 - Waiting on the user: archive.org keys (`WAYBACK_ACCESS_KEY`, `WAYBACK_SECRET_KEY`) for the one test against the real Wayback Machine, once everything is up and running.
+- Step 3: "Read a link" (`/admin/read`) reads the page (or pasted text), asks Gemini, checks the answer (retry, then the fallback model) and finds duplicates; the review screen (`/admin/reviews/:id`) saves a new draft entry, adds the link to an existing entry as evidence or as an update (after a confirmation dialog), or discards it. Reviewer changes are logged in `review_corrections`. Names Gemini finds are checked against the article, then dropped before storage; step 4 stores them encrypted. Article text isn't stored.
+- Waiting on the user: `GEMINI_API_KEY` for step 3's done-when test (a real Kerala news link gives a draft in about 15 s).
 - The home page is the dashboard layout with empty figures until step 7.
-- Next up is build plan step 3.
+- Next up is build plan step 4.
 
 ## Keeping this file current
 

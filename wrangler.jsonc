@@ -67,10 +67,29 @@
 	"triggers": {
 		"crons": ["*/30 * * * *"]
 	},
+	/**
+	 * Workers AI (build plan step 3): multilingual embeddings
+	 * (@cf/baai/bge-m3) to rank duplicate candidates. Workers AI has no local
+	 * simulation, so `npm run dev` calls the real service on the logged-in
+	 * account (a few cents a month at this volume). Tests never use it.
+	 */
+	"ai": {
+		"binding": "AI",
+		"remote": true
+	},
+	/**
+	 * GEMINI_MODEL reads every link; results that fail the Worker's checks
+	 * twice go to GEMINI_FALLBACK_MODEL. Gemini 4 Argon, the plan's fallback,
+	 * is retired on 15 Dec 2026 and its requests move to Gemini 4 Carbon at
+	 * the same price, so Carbon is set here. The key is a secret:
+	 * `wrangler secret put GEMINI_API_KEY` (in .dev.vars locally).
+	 */
 	"vars": {
 		"ACCESS_TEAM_DOMAIN": "",
 		"ACCESS_AUD": "",
-		"WAYBACK_API_BASE": "https://web.archive.org"
+		"WAYBACK_API_BASE": "https://web.archive.org",
+		"GEMINI_MODEL": "gemini-3.8-flash",
+		"GEMINI_FALLBACK_MODEL": "gemini-4-carbon"
 	},
 	"observability": {
 		"enabled": true

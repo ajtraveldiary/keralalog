@@ -1,6 +1,6 @@
 import { Link } from "react-router";
 import { env } from "cloudflare:workers";
-import { RiAddLine } from "@remixicon/react";
+import { RiAddLine, RiLink } from "@remixicon/react";
 
 import type { Route } from "./+types/home";
 import { StatusChip } from "@/components/admin/status-chip";
@@ -8,6 +8,7 @@ import { buttonStyles } from "@/components/base/buttons/button";
 import { Table, TableBody, TableCell, TableColumn, TableHeader, TableRow } from "@/components/base/table/table";
 import { ENTRY_TYPES, WORKFLOW_STATUSES, WORKFLOW_STATUS_VALUES, type WorkflowStatus } from "@/lib/entry-vocabulary";
 import { countEntriesByStatus, listEntries } from "@/lib/server/entries.server";
+import { listOpenExtractions } from "@/lib/server/extractions.server";
 import { pageMeta } from "@/lib/site";
 import { cx } from "@/utils/cx";
 
@@ -18,23 +19,63 @@ export function meta() {
 export async function loader({ request }: Route.LoaderArgs) {
   const statusParam = new URL(request.url).searchParams.get("status");
   const status = WORKFLOW_STATUS_VALUES.find((value) => value === statusParam) ?? null;
-  const [entries, counts] = await Promise.all([listEntries(env.DB, status), countEntriesByStatus(env.DB)]);
-  return { entries, counts, status };
+  const [entries, counts, waiting] = await Promise.all([
+    listEntries(env.DB, status),
+    countEntriesByStatus(env.DB),
+    listOpenExtractions(env.DB),
+  ]);
+  return { entries, counts, status, waiting };
 }
 
 export default function AdminHome({ loaderData }: Route.ComponentProps) {
-  const { entries, counts, status } = loaderData;
+  const { entries, counts, status, waiting } = loaderData;
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
 
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-display-4-semibold text-text-primary">Entries</h1>
-        <Link to="/admin/entries/new" className={cx(buttonStyles.base, buttonStyles.size.medium, buttonStyles.variant.primary)}>
-          <RiAddLine aria-hidden className={buttonStyles.icon.medium} />
-          <span className={buttonStyles.label.medium}>Add entry</span>
-        </Link>
+        <div className="flex flex-wrap gap-2">
+          <Link to="/admin/entries/new" className={cx(buttonStyles.base, buttonStyles.size.medium, buttonStyles.variant.secondary)}>
+            <RiAddLine aria-hidden className={buttonStyles.icon.medium} />
+            <span className={buttonStyles.label.medium}>Add by hand</span>
+          </Link>
+          <Link to="/admin/read" className={cx(buttonStyles.base, buttonStyles.size.medium, buttonStyles.variant.primary)}>
+            <RiLink aria-hidden className={buttonStyles.icon.medium} />
+            <span className={buttonStyles.label.medium}>Read a link</span>
+          </Link>
+        </div>
       </div>
+
+      {waiting.length > 0 ? (
+        <section aria-labelledby="waiting-heading" className="flex flex-col gap-3 rounded-3xl border border-border-button-default p-5">
+          <h2 id="waiting-heading" className="text-headline-semibold text-text-primary">
+            Links waiting for review <span className="tabular-nums text-text-secondary">{waiting.length}</span>
+          </h2>
+          <ul className="flex flex-col divide-y divide-separator-border">
+            {waiting.map((item) => (
+              <li key={item.id} className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0">
+                <Link
+                  to={`/admin/reviews/${item.id}`}
+                  className="rounded-sm text-body-medium text-text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-border-focus-ring"
+                >
+                  {item.headline || item.sourceUrl}
+                </Link>
+                <span className="text-caption-1-regular text-text-secondary">
+                  {[
+                    item.outlet,
+                    `read by ${item.createdBy}`,
+                    item.duplicates > 0 ? `${item.duplicates} possible duplicate${item.duplicates === 1 ? "" : "s"}` : null,
+                    item.problems > 0 ? `${item.problems} failed check${item.problems === 1 ? "" : "s"}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <nav aria-label="Filter by status">
         <ul className="flex flex-wrap gap-2">

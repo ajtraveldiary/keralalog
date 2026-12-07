@@ -100,8 +100,11 @@ export default function EditEntry({ loaderData, actionData }: Route.ComponentPro
     if (actionData && "toast" in actionData) toast(actionData.toast, { status: "success" });
   }, [actionData]);
   useEffect(() => {
-    if (searchParams.get("saved") === "created") {
-      toast("Entry created", { status: "success" });
+    const saved = searchParams.get("saved");
+    const message =
+      saved === "created" ? "Entry created" : saved === "evidence" ? "Link added as evidence" : saved === "update" ? "Link saved as an update" : null;
+    if (message) {
+      toast(message, { status: "success" });
       setSearchParams({}, { replace: true, preventScrollReset: true });
     }
   }, [searchParams, setSearchParams]);

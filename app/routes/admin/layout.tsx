@@ -7,6 +7,7 @@ import { getAdminUser, requireAdmin } from "@/lib/server/admin-context.server";
 
 const NAV: SiteNavItem[] = [
   { to: "/admin", label: "Entries", end: true },
+  { to: "/admin/read", label: "Read a link" },
   { to: "/admin/entries/new", label: "Add entry" },
   { to: "/admin/ministers", label: "Ministers" },
   { to: "/", label: "Public site" },

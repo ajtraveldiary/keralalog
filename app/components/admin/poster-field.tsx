@@ -33,7 +33,7 @@ function firstImage(data: DataTransfer | null): File | null {
   return null;
 }
 
-export function PosterField({ error }: { error?: string }) {
+export function PosterField({ error, isRequired = true }: { error?: string; isRequired?: boolean }) {
   const [state, setState] = useState<State>({ kind: "empty" });
   const fileInput = useRef<HTMLInputElement>(null);
   const labelId = useId();
@@ -98,7 +98,7 @@ export function PosterField({ error }: { error?: string }) {
   return (
     <div className="flex flex-col gap-2" role="group" aria-labelledby={labelId}>
       <span id={labelId} className="text-body-2-medium text-text-primary">
-        Poster image <span className="text-text-error-primary" aria-hidden>*</span>
+        Poster image {isRequired ? <span className="text-text-error-primary" aria-hidden>*</span> : null}
       </span>
       <input ref={fileInput} type="file" name="poster_file" accept="image/webp,image/jpeg" hidden tabIndex={-1} />
       <input type="hidden" name="poster_sha256" value={state.kind === "ready" ? state.poster.sha256 : ""} />

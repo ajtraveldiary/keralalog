@@ -10,10 +10,11 @@ How to build the site described in [Kerala Log — Project Plan](Kerala%20Log%20
 - **Step 0 is done** (Dec 7, 2026): app shell with header, footer, placeholder legal, admin and 404 pages; self-hosted fonts; system-following dark mode; `DB` D1 binding (no tables, no remote database yet); zod; Vitest running inside the Workers runtime.
 - **Step 1 is done** (Dec 7, 2026): Access JWT auth on `/admin` (fails closed until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set; `dev@localhost` in local dev), migrations 0001–0003 with seed data, entry form with evidence rules enforced on the server, review workflow, ministers page, audit log on every write. 69 tests pass. Accessibility and security reviews run at the end of the step.
 - **Step 2 is done** (Dec 7, 2026), except the one run against the real Wayback Machine, which waits for the archive.org keys: posters (pick, drop or paste, converted to WebP in the browser, checked again and deduplicated by hash in the Worker), R2 bucket `kerala-log-files` (`FILES`) for posters and document PDFs, `wayback-archive` queue and 30-minute cron with retries, YouTube oEmbed, AMP and mobile link normalisation, the Verified rule. A local stand-in for SPN2 is used in `npm run dev` until the keys are set. 119 tests pass.
+- **Step 3 is built** (Dec 7, 2026), except the done-when run with a real Kerala news link, which waits for the `GEMINI_API_KEY` secret: `/admin/read` (link, pasted-text fallback, optional video or poster) and `/admin/reviews/:id` (pre-filled entry form, failed checks, poster/video mismatch flags, duplicate candidates with "Add as evidence" and "Save as update" behind a confirmation dialog, discard). Article fetching with SSRF guards, Gemini structured output with retry and escalation, the plan's validation checks, duplicate search (normalised link, then bge-m3 embeddings through the `AI` binding, word overlap as a fallback, then a Gemini judgment of the top 3), `review_corrections` and `embeddings` tables (migration 0005). Names Gemini finds are checked against the article, then dropped before storage until step 4 encrypts them. A local stand-in for Gemini is used in `npm run dev` without the key. 158 tests pass. Changes from this plan: the fallback is Gemini 4 Carbon, because Argon is retired on 15 Dec 2026; no temperature is sent, because Gemini 3+ models are tuned for the default, and `thinkingLevel: "low"` is used instead.
 - Ministers are entered by hand in `/admin/ministers` from official notifications; none are seeded.
 - BoardUI installed: buttons, direction, input, textarea, select, combobox, checkbox, radio, date-picker, number-field, badges, table, tabs, segmented-control, toast, file-upload.
 - No linter.
-- Next: step 3.
+- Next: step 4.
 
 ## Skills and tools, and when to use them
 
@@ -136,9 +137,9 @@ The order follows the plan's build order. Step 0 is setup the plan assumes but d
 
 **Goal:** paste a link, get a pre-filled entry and duplicate suggestions to review.
 
-- Vars: `GEMINI_MODEL=gemini-3.8-flash`, `GEMINI_FALLBACK_MODEL` (Gemini 4 Argon ID). Secret: `GEMINI_API_KEY`.
+- Vars: `GEMINI_MODEL=gemini-3.8-flash`, `GEMINI_FALLBACK_MODEL=gemini-4-carbon` (Argon is retired on 15 Dec 2026). Secret: `GEMINI_API_KEY`.
 - `fetch-article.server.ts`: fetch the page, extract text and Open Graph data with `HTMLRewriter`; if the site blocks the fetch, the form accepts pasted article text.
-- `gemini.server.ts`: one `generateContent` call with `responseMimeType: "application/json"` and the JSON schema from the plan (generated from the zod schema), temperature 0–0.2. Poster images go in as inline image parts.
+- `gemini.server.ts`: one `generateContent` call with `responseMimeType: "application/json"` and the JSON schema from the plan (generated from the zod schema), no temperature (Gemini 3+ default) and `thinkingLevel: "low"`. Poster images go in as inline image parts.
 - `validate-extraction.server.ts`: the plan's checks — real dates, districts/departments/categories from the fixed lists, numeric harm figures, every name appears in the article text, `summary_ml` is in Malayalam script, `state_responsible` false ⇒ rejected unless a state department also failed. Retry once, then escalate to the fallback model.
 - Duplicates: (1) normalised URL match, (2) candidates in same district and category within ±7 days ranked by embedding similarity on summary + fingerprint (plus `name_key` match from step 4), (3) Gemini judges the top 3: same / follow-up / different. Non-incident types match by identity (project name, promise, order number, report and paragraph). "Kerala" and "Keralam" are treated as the same.
 - Review screen: Gemini's fields pre-filled and editable, duplicate candidates with "Add as evidence to existing entry" and "Save as update", poster/video mismatch flags. A person confirms every merge.

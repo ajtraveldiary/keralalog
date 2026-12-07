@@ -133,3 +133,78 @@ export function jpegBytes(width = 1080, height = 1350, appSegments: number[][] =
   parts.push(0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0x12, 0x34, 0xff, 0xd9);
   return new Uint8Array(parts);
 }
+
+/* ------------------------------------------------------ Gemini extraction */
+
+/** An article as a page would give it (names here are made up). */
+export const ARTICLE_TEXT = [
+  "Kollam: A 62-year-old patient, Rajan K., died at the Taluk Hospital, Karunagappally on November 18 after waiting six hours for treatment, his family said.",
+  "The hospital had no duty doctor in the casualty ward that night. DMO Kollam has ordered an inquiry into the death.",
+  "Health and Family Welfare department officials said a doctor had been posted to the hospital in October but had not joined. The family has demanded compensation from the Keralam government.",
+].join("\n\n");
+
+/** An answer that passes every check against ARTICLE_TEXT. */
+export function goodAnswer(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    summary_en:
+      "A 62-year-old patient died at Taluk Hospital, Karunagappally after waiting six hours for treatment. No duty doctor was in the casualty ward. The DMO has ordered an inquiry.",
+    summary_ml:
+      "കരുനാഗപ്പള്ളി താലൂക്ക് ആശുപത്രിയിൽ ആറ് മണിക്കൂർ ചികിത്സയ്ക്കായി കാത്തിരുന്ന 62 വയസ്സുള്ള രോഗി മരിച്ചു. അത്യാഹിത വിഭാഗത്തിൽ ഡോക്ടർ ഉണ്ടായിരുന്നില്ല. ഡിഎംഒ അന്വേഷണത്തിന് ഉത്തരവിട്ടു.",
+    headline_en: "Patient dies after six-hour wait at Karunagappally taluk hospital",
+    language: "en",
+    entry_type: "incident",
+    inclusion_rule: "service_failed",
+    state_responsible: true,
+    agencies: [{ name: "Directorate of Health Services", role_in_failure: "No duty doctor posted" }],
+    cause: "No duty doctor",
+    institution_type: "hospital",
+    scheme: null,
+    court_case: null,
+    affected_groups: ["patients"],
+    service: { posts_sanctioned: null, posts_filled: null, suspended: null, suspended_since: null, outage_hours: null, areas_affected: [] },
+    political_allegation_only: false,
+    season: "none",
+    cause_date: null,
+    incident_date: "2026-11-18",
+    reported_date: "2026-11-19",
+    districts: ["Kollam"],
+    statewide: false,
+    place: "Karunagappally",
+    institution: "Taluk Hospital, Karunagappally",
+    categories: ["Health"],
+    primary_category: "Health",
+    departments: ["Health and Family Welfare"],
+    incident_type: "treatment delay",
+    harm: {
+      deaths: 1,
+      injuries: null,
+      people_affected: 1,
+      rupees_lost: null,
+      rupees_pending: null,
+      months_delayed: null,
+      area_hectares: null,
+      animals: null,
+      beneficiaries_affected: null,
+      compensation_pending: null,
+      other: null,
+    },
+    people: [{ role: "patient", age: 62, gender: "M", named_in_source: true, is_minor: false, sexual_offence: false, name_as_printed: "Rajan K." }],
+    officials_named: ["DMO Kollam"],
+    govt_response: "Inquiry ordered",
+    govt_disputes: false,
+    type_fields: [],
+    category_fields: [],
+    media_checks: [],
+    fingerprint: "kollam|karunagappally|taluk-hospital|treatment-delay|2026-11-18|1-death",
+    ...overrides,
+  };
+}
+
+/** A generateContent response carrying `answer` as its JSON text. */
+export function geminiResponse(answer: unknown, status = 200): Response {
+  const body =
+    status === 200
+      ? { candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } }
+      : { error: { message: "Simulated failure", status: "UNAVAILABLE" } };
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
