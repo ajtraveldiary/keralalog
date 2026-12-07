@@ -4,7 +4,7 @@
 
 Kerala Log is a public, sourced record of governance failures under the current Kerala government (UDF, in office since May 2026). Entries are organised by category and government department. Each one is backed by an archived news report or official document, and a dashboard shows where the system fails most.
 
-> **Status:** early build. The admin side works locally: sign-in through Cloudflare Access, the entry form with evidence rules, and the review workflow. Source archiving and the public entry pages come next. The full design is in [Kerala Log — Project Plan](Kerala%20Log%20%E2%80%94%20Project%20Plan.md), and the build order in [BUILD-PLAN.md](BUILD-PLAN.md).
+> **Status:** early build. The admin side works locally: sign-in through Cloudflare Access, the entry form with evidence rules, the review workflow, outlet poster uploads, and Wayback Machine archiving of every source link. AI summaries and the public entry pages come next. The full design is in [Kerala Log — Project Plan](Kerala%20Log%20%E2%80%94%20Project%20Plan.md), and the build order in [BUILD-PLAN.md](BUILD-PLAN.md).
 
 ## What it is
 

@@ -192,14 +192,29 @@ function auditStatement(
 
 /* --------------------------------------------------------------- evidence */
 
+/** A poster image already stored in R2 (evidence-files.server.ts). */
+export interface StoredPosterRef {
+  key: string;
+  hash: string;
+  width: number;
+  height: number;
+}
+
 export interface NewEvidence {
   type: EvidenceType;
+  /** For a poster: where the outlet published it. */
   url: string;
   outlet: string | null;
   title: string | null;
   publishedDate: string | null;
   description: string | null;
+  /** YouTube oEmbed thumbnail, stored only. */
+  thumbnailUrl?: string | null;
+  /** Posters only. */
+  poster?: StoredPosterRef;
 }
+
+export type ArchiveStatus = "none" | "queued" | "pending" | "archived" | "failed";
 
 export interface EvidenceRow {
   id: number;
@@ -211,49 +226,112 @@ export interface EvidenceRow {
   description: string | null;
   addedBy: string;
   addedAt: string;
+  archiveStatus: ArchiveStatus;
+  archiveUrl: string | null;
+  archiveError: string | null;
+  archivedAt: string | null;
+  fileKey: string | null;
+  imageWidth: number | null;
+  imageHeight: number | null;
 }
 
-/** Refuses links already stored, naming the entry that holds them. */
-async function assertNewLinks(db: D1Database, items: readonly NewEvidence[]): Promise<string[]> {
-  const normalised = items.map((item) => normaliseUrl(item.url));
-  if (new Set(normalised).size !== normalised.length) {
+/** Links go to the Wayback queue; posters are stored in R2 instead. */
+export function initialArchiveStatus(type: EvidenceType): ArchiveStatus {
+  return type === "poster" ? "none" : "queued";
+}
+
+/**
+ * Refuses links and poster images already stored, naming the entry that
+ * holds them. Returns each item's normalised link (null for posters).
+ */
+async function assertNewSources(db: D1Database, items: readonly NewEvidence[]): Promise<(string | null)[]> {
+  const normalised = items.map((item) => (item.type === "poster" ? null : normaliseUrl(item.url)));
+  const links = normalised.filter((value): value is string => value !== null);
+  if (new Set(links).size !== links.length) {
     throw new EntryValidationError("Not saved: duplicate link.", { evidence_url: "The same link was given twice." });
   }
-  const placeholders = normalised.map(() => "?").join(", ");
-  const existing = await db
-    .prepare(`SELECT incident_id FROM evidence WHERE normalized_url IN (${placeholders}) LIMIT 1`)
-    .bind(...normalised)
-    .first<{ incident_id: number }>();
-  if (existing) {
-    const message = `This link is already stored, on entry #${existing.incident_id}. Add any new detail there instead.`;
-    throw new EntryValidationError("Not saved: this link is already stored.", { evidence_url: message });
+  if (links.length > 0) {
+    const placeholders = links.map(() => "?").join(", ");
+    const existing = await db
+      .prepare(`SELECT incident_id FROM evidence WHERE normalized_url IN (${placeholders}) LIMIT 1`)
+      .bind(...links)
+      .first<{ incident_id: number }>();
+    if (existing) {
+      const message = `This link is already stored, on entry #${existing.incident_id}. Add any new detail there instead.`;
+      throw new EntryValidationError("Not saved: this link is already stored.", { evidence_url: message });
+    }
+  }
+  for (const item of items) {
+    if (item.type !== "poster") continue;
+    if (!item.poster) throw new EntryValidationError("Not saved: the poster image is missing.", { poster_file: "Add the image." });
+    const holder = await findPosterHolder(db, item.poster.hash);
+    if (holder !== null) {
+      throw new EntryValidationError("Not saved: this poster is already stored.", {
+        poster_file: `This poster is already stored, on entry #${holder}.`,
+      });
+    }
   }
   return normalised;
+}
+
+/** The entry that already holds a poster image with this hash, if any. */
+export async function findPosterHolder(db: D1Database, hash: string): Promise<number | null> {
+  const row = await db
+    .prepare(`SELECT incident_id FROM evidence WHERE type = 'poster' AND file_hash = ?`)
+    .bind(hash)
+    .first<{ incident_id: number }>();
+  return row?.incident_id ?? null;
 }
 
 function evidenceInsert(
   db: D1Database,
   ref: IncidentRef,
   item: NewEvidence,
-  normalisedUrl: string,
+  normalisedUrl: string | null,
   actor: string,
 ): D1PreparedStatement {
   const id = idSql(ref);
+  const archiveStatus = initialArchiveStatus(item.type);
   return db
     .prepare(
-      `INSERT INTO evidence (incident_id, type, url, normalized_url, outlet, title, published_date, description, added_by)
-       VALUES (${id.sql}, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO evidence (incident_id, type, url, normalized_url, outlet, title, published_date, description, added_by,
+                             archive_status, archive_updated_at, thumbnail_url, file_key, file_hash, image_width, image_height)
+       VALUES (${id.sql}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ${NOW}, ?, ?, ?, ?, ?)`,
     )
-    .bind(...id.params, item.type, item.url, normalisedUrl, item.outlet, item.title, item.publishedDate, item.description, actor);
+    .bind(
+      ...id.params,
+      item.type,
+      item.url,
+      normalisedUrl,
+      item.outlet,
+      item.title,
+      item.publishedDate,
+      item.description,
+      actor,
+      archiveStatus,
+      item.thumbnailUrl ?? null,
+      item.poster?.key ?? null,
+      item.poster?.hash ?? null,
+      item.poster?.width ?? null,
+      item.poster?.height ?? null,
+    );
+}
+
+/** What the audit log records for a new item (the image itself lives in R2). */
+function auditableEvidence(item: NewEvidence) {
+  const { poster, ...rest } = item;
+  return poster ? { ...rest, fileKey: poster.key, fileHash: poster.hash } : rest;
 }
 
 async function evidenceFor(db: D1Database, incidentId: number): Promise<EvidenceRow[]> {
   const { results } = await db
     .prepare(
       `SELECT id, type, url, outlet, title, published_date AS publishedDate, description,
-              added_by AS addedBy, added_at AS addedAt
+              added_by AS addedBy, added_at AS addedAt,
+              archive_status AS archiveStatus, archive_url AS archiveUrl, archive_error AS archiveError,
+              archived_at AS archivedAt, file_key AS fileKey, image_width AS imageWidth, image_height AS imageHeight
        FROM evidence WHERE incident_id = ?
-       ORDER BY CASE type WHEN 'article' THEN 0 WHEN 'document' THEN 1 ELSE 2 END, id`,
+       ORDER BY CASE type WHEN 'article' THEN 0 WHEN 'document' THEN 1 WHEN 'youtube' THEN 2 ELSE 3 END, id`,
     )
     .bind(incidentId)
     .all<EvidenceRow>();
@@ -380,6 +458,8 @@ export interface EntrySummary {
   primaryCategory: string | null;
   primaryEvidence: number;
   supportingEvidence: number;
+  /** Articles and documents with a Wayback snapshot: an approved entry needs one to be public. */
+  archivedPrimaryEvidence: number;
 }
 
 export async function listEntries(db: D1Database, status: WorkflowStatus | null): Promise<EntrySummary[]> {
@@ -390,7 +470,9 @@ export async function listEntries(db: D1Database, status: WorkflowStatus | null)
               (SELECT c.name_en FROM incident_categories ic JOIN categories c ON c.id = ic.category_id
                WHERE ic.incident_id = i.id AND ic.is_primary = 1) AS primaryCategory,
               (SELECT count(*) FROM evidence e WHERE e.incident_id = i.id AND e.type IN ('article', 'document')) AS primaryEvidence,
-              (SELECT count(*) FROM evidence e WHERE e.incident_id = i.id AND e.type IN ('youtube', 'poster')) AS supportingEvidence
+              (SELECT count(*) FROM evidence e WHERE e.incident_id = i.id AND e.type IN ('youtube', 'poster')) AS supportingEvidence,
+              (SELECT count(*) FROM evidence e WHERE e.incident_id = i.id AND e.type IN ('article', 'document')
+                 AND e.archive_status = 'archived') AS archivedPrimaryEvidence
        FROM incidents i
        WHERE ?1 IS NULL OR i.workflow_status = ?1
        ORDER BY i.updated_at DESC
@@ -421,7 +503,7 @@ export async function createEntry(
 ): Promise<number> {
   const types = evidence.map((item) => item.type);
   assertCanAddEvidence([], types);
-  const normalised = evidence.length > 0 ? await assertNewLinks(db, evidence) : [];
+  const normalised = evidence.length > 0 ? await assertNewSources(db, evidence) : [];
   const status = draftStatusFor(types);
 
   const columns = entryColumns(input);
@@ -434,7 +516,7 @@ export async function createEntry(
       .bind(...columns.map(([, value]) => value), status, actor, actor),
     ...relationStatements(db, "last", input),
     ...evidence.map((item, index) => evidenceInsert(db, "last", item, normalised[index], actor)),
-    auditStatement(db, { actor, action: "create", entity: "incident", incident: "last" }, null, { status, ...input, evidence }),
+    auditStatement(db, { actor, action: "create", entity: "incident", incident: "last" }, null, { status, ...input, evidence: evidence.map(auditableEvidence) }),
     db.prepare(`SELECT max(id) AS id FROM incidents`),
   ];
 
@@ -548,7 +630,7 @@ export async function addEvidence(
   const current = await getEntry(db, incidentId);
   const existing = current.evidence.map((item) => item.type);
   assertCanAddEvidence(existing, items.map((item) => item.type));
-  const normalised = await assertNewLinks(db, items);
+  const normalised = await assertNewSources(db, items);
 
   const after = [...existing, ...items.map((item) => item.type)];
   const statusUpdate =
@@ -572,15 +654,23 @@ export async function addEvidence(
           `INSERT INTO audit_log (actor, action, entity, entity_id, incident_id, after)
            VALUES (?, 'add', 'evidence', last_insert_rowid(), ?, ?)`,
         )
-        .bind(actor, incidentId, JSON.stringify(item)),
+        .bind(actor, incidentId, JSON.stringify(auditableEvidence(item))),
     ]),
     ...statusUpdate,
     db.prepare(`UPDATE incidents SET updated_at = ${NOW}, updated_by = ? WHERE id = ?`).bind(actor, incidentId),
   ]);
 }
 
-/** Removes one evidence item, refusing removals that would break the evidence rules. */
-export async function removeEvidence(db: D1Database, incidentId: number, evidenceId: number, actor: string): Promise<void> {
+/**
+ * Removes one evidence item, refusing removals that would break the evidence
+ * rules. Returns the removed item, so the caller can delete its stored file.
+ */
+export async function removeEvidence(
+  db: D1Database,
+  incidentId: number,
+  evidenceId: number,
+  actor: string,
+): Promise<EvidenceRow> {
   const current = await getEntry(db, incidentId);
   const item = current.evidence.find((evidence) => evidence.id === evidenceId);
   if (!item) throw new EntryNotFoundError();
@@ -606,4 +696,5 @@ export async function removeEvidence(db: D1Database, incidentId: number, evidenc
     ...statusUpdate,
     db.prepare(`UPDATE incidents SET updated_at = ${NOW}, updated_by = ? WHERE id = ?`).bind(actor, incidentId),
   ]);
+  return item;
 }

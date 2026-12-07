@@ -81,7 +81,14 @@ export default function AdminHome({ loaderData }: Route.ComponentProps) {
                   </span>
                 </TableCell>
                 <TableCell>
-                  <StatusChip status={entry.status as WorkflowStatus} />
+                  <span className="flex flex-col items-start gap-1">
+                    <StatusChip status={entry.status as WorkflowStatus} />
+                    {entry.status === "verified" ? (
+                      <span className="text-caption-1-regular text-text-secondary">
+                        {entry.archivedPrimaryEvidence > 0 ? "Public (Verified)" : "Waiting for archive"}
+                      </span>
+                    ) : null}
+                  </span>
                 </TableCell>
                 <TableCell>{ENTRY_TYPES.find((type) => type.value === entry.entryType)?.label}</TableCell>
                 <TableCell>

@@ -1,6 +1,10 @@
 import { type RouteConfig, index, layout, prefix, route } from "@react-router/dev/routes";
 
 export default [
+  // Stored evidence files (resource routes): public only while their entry is Verified.
+  route("posters/:file", "routes/files/public-file.ts", { id: "public-poster" }),
+  route("documents/:file", "routes/files/public-file.ts", { id: "public-document" }),
+
   // Public site: header, footer and every reader-facing page.
   layout("routes/public/layout.tsx", [
     index("routes/public/home.tsx"),
@@ -17,6 +21,7 @@ export default [
       route("entries/new", "routes/admin/entry-new.tsx"),
       route("entries/:id", "routes/admin/entry-edit.tsx"),
       route("entries/:id/evidence", "routes/admin/entry-evidence.tsx"),
+      route("files/:kind/:file", "routes/admin/stored-file.ts"),
       route("ministers", "routes/admin/ministers.tsx"),
       route("*", "routes/admin/not-found.tsx"),
     ]),

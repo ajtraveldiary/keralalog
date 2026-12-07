@@ -3,8 +3,9 @@
  *
  * A YouTube video comes with a "Supporting news article" field: when the
  * entry has no article or document yet, the form requires it, and the
- * Worker refuses the video without one (evidence-rules.server.ts).
- * Posters are uploaded files and arrive with build plan step 2.
+ * Worker refuses the video without one (evidence-rules.server.ts). Posters
+ * work the same way: an uploaded image (converted to WebP in the browser),
+ * the outlet, and the link where the outlet published it.
  */
 import { EVIDENCE_TYPE_VALUES, type EvidenceType } from "@/lib/entry-vocabulary";
 import { isHttpUrl, isIsoDate } from "@/lib/fields";
@@ -31,36 +32,49 @@ export function isYouTubeUrl(value: string): boolean {
  * Returns the items to add (none when the link field is empty and
  * `required` is false), primary items first.
  */
+export interface PosterUpload {
+  file: File;
+  /** SHA-256 the browser worked out; the Worker checks it against the bytes. */
+  claimedHash: string | null;
+}
+
 export function parseEvidenceForm(
   form: FormData,
-  { required }: { required: boolean },
-): { items: NewEvidence[]; errors: FieldErrors } {
+  { required, allowPoster = false }: { required: boolean; allowPoster?: boolean },
+): { items: NewEvidence[]; errors: FieldErrors; poster: PosterUpload | null } {
   const errors: FieldErrors = {};
   const url = text(form, "evidence_url");
   const typeRaw = text(form, "evidence_type") ?? "article";
   const type = EVIDENCE_TYPE_VALUES.find((value) => value === typeRaw) as EvidenceType | undefined;
+  const isPoster = type === "poster";
+  const posterFile = form.get("poster_file");
+  const hasPosterFile = posterFile instanceof File && posterFile.size > 0;
+
+  if (isPoster && !allowPoster) {
+    errors.evidence_type = "Add posters from the entry's Sources panel once it is saved.";
+    return { items: [], errors, poster: null };
+  }
+  if (isPoster && !hasPosterFile) errors.poster_file = "Add the poster image: pick a file, drop it here or paste it.";
 
   if (!url) {
-    if (required) errors.evidence_url = "Paste the link.";
-    return { items: [], errors };
+    if (isPoster) errors.evidence_url = "Paste the link where the outlet published the poster.";
+    else if (required) errors.evidence_url = "Paste the link.";
+    return { items: [], errors, poster: null };
   }
 
   if (!type) {
     errors.evidence_type = "Choose what kind of source this is.";
-    return { items: [], errors };
-  }
-  if (type === "poster") {
-    errors.evidence_type = "Poster uploads aren't available yet.";
-    return { items: [], errors };
+    return { items: [], errors, poster: null };
   }
   if (!isHttpUrl(url)) {
     errors.evidence_url = "Paste a full web address starting with https://.";
-    return { items: [], errors };
+    return { items: [], errors, poster: null };
   }
+  if (isPoster && !text(form, "evidence_outlet")) errors.evidence_outlet = "Name the outlet that made the poster.";
   if (type === "youtube" && !isYouTubeUrl(url)) {
     errors.evidence_url = "This isn't a YouTube link. Choose News article or Official document instead.";
   }
-  if (type !== "youtube" && isYouTubeUrl(url)) {
+  if (type !== "youtube" && type !== "poster" && isYouTubeUrl(url)) {
     errors.evidence_type = "This is a YouTube link. Choose YouTube video; it needs a news article or document beside it.";
   }
 
@@ -69,7 +83,7 @@ export function parseEvidenceForm(
 
   const items: NewEvidence[] = [];
 
-  if (type === "youtube") {
+  if (type === "youtube" || type === "poster") {
     const articleUrl = text(form, "supporting_article_url");
     if (articleUrl) {
       if (!isHttpUrl(articleUrl) || isYouTubeUrl(articleUrl)) {
@@ -97,5 +111,13 @@ export function parseEvidenceForm(
     description: type === "youtube" ? text(form, "evidence_description", 5000) : null,
   });
 
-  return { items: Object.keys(errors).length > 0 ? [] : items, errors };
+  const failed = Object.keys(errors).length > 0;
+  return {
+    items: failed ? [] : items,
+    errors,
+    poster:
+      !failed && isPoster && posterFile instanceof File
+        ? { file: posterFile, claimedHash: text(form, "poster_sha256", 64) }
+        : null,
+  };
 }

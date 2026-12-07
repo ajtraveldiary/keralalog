@@ -9,10 +9,11 @@ How to build the site described in [Kerala Log — Project Plan](Kerala%20Log%20
 - **Site rule (user, Dec 7, 2026):** `/` is the dashboard, and help text and disclaimers live on `/about` and `/legal`, reached only through very small text links. The dashboard layout is built ahead of step 7 with empty figures; step 7 wires it to real queries.
 - **Step 0 is done** (Dec 7, 2026): app shell with header, footer, placeholder legal, admin and 404 pages; self-hosted fonts; system-following dark mode; `DB` D1 binding (no tables, no remote database yet); zod; Vitest running inside the Workers runtime.
 - **Step 1 is done** (Dec 7, 2026): Access JWT auth on `/admin` (fails closed until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set; `dev@localhost` in local dev), migrations 0001–0003 with seed data, entry form with evidence rules enforced on the server, review workflow, ministers page, audit log on every write. 69 tests pass. Accessibility and security reviews run at the end of the step.
+- **Step 2 is done** (Dec 7, 2026), except the one run against the real Wayback Machine, which waits for the archive.org keys: posters (pick, drop or paste, converted to WebP in the browser, checked again and deduplicated by hash in the Worker), R2 bucket `kerala-log-files` (`FILES`) for posters and document PDFs, `wayback-archive` queue and 30-minute cron with retries, YouTube oEmbed, AMP and mobile link normalisation, the Verified rule. A local stand-in for SPN2 is used in `npm run dev` until the keys are set. 119 tests pass.
 - Ministers are entered by hand in `/admin/ministers` from official notifications; none are seeded.
-- BoardUI installed: buttons, direction, input, textarea, select, combobox, checkbox, radio, date-picker, number-field, badges, table, tabs, segmented-control, toast.
+- BoardUI installed: buttons, direction, input, textarea, select, combobox, checkbox, radio, date-picker, number-field, badges, table, tabs, segmented-control, toast, file-upload.
 - No linter.
-- Next: step 2.
+- Next: step 3.
 
 ## Skills and tools, and when to use them
 
@@ -101,11 +102,13 @@ The order follows the plan's build order. Step 0 is setup the plan assumes but d
 
 **Done when:** an entry with only a YouTube link cannot be submitted for review (form and direct POST both refuse it); minister fills automatically; every save writes `audit_log`; Access blocks `/admin` without login.
 
-### Step 2 — Poster upload and Wayback archiving queue
+### Step 2 — Poster upload and Wayback archiving queue (done)
+
+**As built:** one R2 bucket, `kerala-log-files` (`FILES`), holds posters (`posters/<sha256>.webp`, or `.jpg` from browsers that can't write WebP) and document PDFs (`documents/<sha256>.pdf`), instead of a posters-only bucket. Public copies are served only while their entry is Verified; admins see them at `/admin/files/…`. The takedown link beside each public poster comes with the public pages (steps 5 and 8).
 
 **Goal:** posters upload safely; every source link gets archived; the Verified badge has real data behind it.
 
-**Bindings:** R2 bucket `kerala-log-posters` (`POSTERS`); Queue `wayback-archive` (producer and consumer, `max_batch_size: 1`, `max_concurrency: 1`, retries with delay); Cron Trigger (every 30 minutes). `workers/app.ts` gains `queue()` and `scheduled()` handlers next to `fetch()`. Secrets: `WAYBACK_ACCESS_KEY`, `WAYBACK_SECRET_KEY`.
+**Bindings:** R2 bucket `kerala-log-files` (`FILES`); Queue `wayback-archive` (producer and consumer, `max_batch_size: 1`, `max_concurrency: 1`, retries with delay); Cron Trigger (every 30 minutes). `workers/app.ts` gains `queue()` and `scheduled()` handlers next to `fetch()`. Secrets: `WAYBACK_ACCESS_KEY`, `WAYBACK_SECRET_KEY`.
 
 **Posters:**
 

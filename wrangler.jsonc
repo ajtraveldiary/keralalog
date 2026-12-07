@@ -27,9 +27,50 @@
 	 * Left empty, every admin request is refused in production; `npm run dev`
 	 * signs you in as dev@localhost instead.
 	 */
+	/**
+	 * R2 bucket for stored evidence files (build plan step 2): outlet posters
+	 * at posters/<sha256>.webp and official-document PDFs at
+	 * documents/<sha256>.pdf. Local dev keeps them under .wrangler/.
+	 */
+	"r2_buckets": [
+		{
+			"binding": "FILES",
+			"bucket_name": "kerala-log-files"
+		}
+	],
+	/**
+	 * Wayback archiving (build plan step 2). Every article, document and
+	 * YouTube link is sent to this queue; the consumer (workers/app.ts) calls
+	 * Save Page Now one link at a time, at most ~6 a minute, and the cron
+	 * below polls the jobs it started. Keys: `wrangler secret put
+	 * WAYBACK_ACCESS_KEY` and `WAYBACK_SECRET_KEY` (in .dev.vars locally).
+	 * Without keys, `npm run dev` uses a stand-in that archives instantly.
+	 */
+	"queues": {
+		"producers": [
+			{
+				"binding": "ARCHIVE_QUEUE",
+				"queue": "wayback-archive"
+			}
+		],
+		"consumers": [
+			{
+				"queue": "wayback-archive",
+				"max_batch_size": 1,
+				"max_batch_timeout": 5,
+				"max_concurrency": 1,
+				"max_retries": 5,
+				"retry_delay": 300
+			}
+		]
+	},
+	"triggers": {
+		"crons": ["*/30 * * * *"]
+	},
 	"vars": {
 		"ACCESS_TEAM_DOMAIN": "",
-		"ACCESS_AUD": ""
+		"ACCESS_AUD": "",
+		"WAYBACK_API_BASE": "https://web.archive.org"
 	},
 	"observability": {
 		"enabled": true

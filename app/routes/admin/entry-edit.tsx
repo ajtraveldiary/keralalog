@@ -19,6 +19,7 @@ import {
 } from "@/lib/server/entries.server";
 import { parseEntryForm } from "@/lib/server/entry-form.server";
 import { formFailure, handleWriteError } from "@/lib/server/form-errors.server";
+import { isPubliclyVerified } from "@/lib/server/public-queries.server";
 import { loadReferenceData } from "@/lib/server/reference.server";
 import { pageMeta } from "@/lib/site";
 
@@ -47,7 +48,7 @@ export async function loader({ params }: Route.LoaderArgs) {
     entry.input,
     entry.evidence.map((item) => item.type),
   );
-  return { entry, reference, missing };
+  return { entry, reference, missing, isPublic: isPubliclyVerified(entry.status, entry.evidence) };
 }
 
 const STATUS_INTENTS: StatusIntent[] = ["submit", "approve", "return"];
@@ -89,7 +90,7 @@ export async function action({ request, params, context }: Route.ActionArgs) {
 }
 
 export default function EditEntry({ loaderData, actionData }: Route.ComponentProps) {
-  const { entry, reference, missing } = loaderData;
+  const { entry, reference, missing, isPublic } = loaderData;
   const [searchParams, setSearchParams] = useSearchParams();
   const navigation = useNavigation();
   const pendingIntent = navigation.state === "submitting" ? navigation.formData?.get("intent") : null;
@@ -141,9 +142,11 @@ export default function EditEntry({ loaderData, actionData }: Route.ComponentPro
           </div>
         ) : (
           <p className="text-body-regular text-text-secondary">
-            {entry.status === "verified"
-              ? `Approved by ${entry.approvedBy}. It will appear on the public site once its source is archived (build step 2).`
-              : "Complete. Nothing is public until a person approves it."}
+            {entry.status !== "verified"
+              ? "Complete. Nothing is public until a person approves it."
+              : isPublic
+                ? `Approved by ${entry.approvedBy} and Verified: its source is archived, so it is public.`
+                : `Approved by ${entry.approvedBy}. It becomes public (Verified) once one of its articles or documents has a Wayback copy.`}
           </p>
         )}
         <div className="flex flex-wrap gap-2">

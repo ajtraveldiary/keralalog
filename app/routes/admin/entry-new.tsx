@@ -4,11 +4,13 @@ import { env } from "cloudflare:workers";
 import type { Route } from "./+types/entry-new";
 import { EntryForm } from "@/components/admin/entry-form";
 import { getAdminUser } from "@/lib/server/admin-context.server";
+import { enqueueQueuedFor } from "@/lib/server/archive.server";
 import { createEntry } from "@/lib/server/entries.server";
 import { parseEntryForm } from "@/lib/server/entry-form.server";
 import { parseEvidenceForm } from "@/lib/server/evidence-form.server";
 import { formFailure, handleWriteError } from "@/lib/server/form-errors.server";
 import { loadReferenceData } from "@/lib/server/reference.server";
+import { withYouTubeDetails } from "@/lib/server/youtube.server";
 import { pageMeta } from "@/lib/site";
 
 export function meta() {
@@ -34,10 +36,11 @@ export async function action({ request, context }: Route.ActionArgs) {
   let id: number;
   try {
     // A video alone is refused here even if the form was bypassed.
-    id = await createEntry(env.DB, entry.input, evidence.items, user.email);
+    id = await createEntry(env.DB, entry.input, await withYouTubeDetails(evidence.items), user.email);
   } catch (error) {
     return handleWriteError(error, "supporting_article_url");
   }
+  await enqueueQueuedFor(env.DB, env.ARCHIVE_QUEUE, id);
   return redirect(`/admin/entries/${id}?saved=created`);
 }
 
