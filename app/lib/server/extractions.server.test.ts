@@ -16,13 +16,18 @@ import {
   type ReadLinkDeps,
 } from "./extractions.server";
 import { GeminiError, liveGemini, type GeminiClient, type GeminiSettings } from "./gemini.server";
+import type { NameCipher } from "./name-cipher.server";
+import { addPerson, listPeople } from "./private/people.server";
+import { publicPeople } from "./public-queries.server";
 import { loadReferenceData, type ReferenceData } from "./reference.server";
-import { article, ARTICLE_TEXT, entryInput, geminiResponse, goodAnswer } from "./test-helpers";
+import { article, ARTICLE_TEXT, databaseDump, entryInput, geminiResponse, goodAnswer, testCipher } from "./test-helpers";
 import { toEntryInput } from "./validate-extraction.server";
 
 let reference: ReferenceData;
+let names: NameCipher;
 beforeAll(async () => {
   reference = await loadReferenceData(env.DB);
+  names = await testCipher();
 });
 
 const TODAY = "2026-12-07";
@@ -142,7 +147,7 @@ const fakeEmbedder: Embedder = {
 function deps(gemini: GeminiClient | GeminiSettings | null, html = articleHtml("Patient dies after six-hour wait")): ReadLinkDeps {
   const settings =
     gemini && "generateJson" in gemini ? { client: gemini, model: "gemini-3.8-flash", fallbackModel: "gemini-4-carbon", standIn: false } : gemini;
-  return { db: env.DB, files: env.FILES, gemini: settings, embedder: fakeEmbedder, reference, today: TODAY, fetcher: pageFetcher(html) };
+  return { db: env.DB, files: env.FILES, gemini: settings, embedder: fakeEmbedder, names, reference, today: TODAY, fetcher: pageFetcher(html) };
 }
 
 function link() {
@@ -240,7 +245,11 @@ describe("readLink", () => {
   it("leaves retracted entries and other weeks out of the candidates", async () => {
     await createEntry(env.DB, entryInput({ incidentDate: "2026-09-01", accuracy: "retracted", accuracyNote: "Outlet retracted it." }), [article()], "a");
     await createEntry(env.DB, entryInput({ incidentDate: "2026-09-20" }), [article()], "a");
-    const { settings } = scriptedGemini([goodAnswer({ incident_date: "2026-09-02", reported_date: "2026-09-03" }), { judgments: [] }]);
+    // No named people, so only the date window and area decide.
+    const { settings } = scriptedGemini([
+      goodAnswer({ incident_date: "2026-09-02", reported_date: "2026-09-03", people: [], officials_named: [] }),
+      { judgments: [] },
+    ]);
     const id = await readLink(deps(settings), { url: link(), sourceType: "article", pastedText: null, youtubeUrl: null, poster: null }, "a");
     expect((await getExtraction(env.DB, id)).duplicates).toEqual([]);
   });
@@ -279,6 +288,141 @@ describe("saving and discarding a review", () => {
     const id = await readLink(deps(settings), { url: link(), sourceType: "article", pastedText: null, youtubeUrl: null, poster: null }, "a");
     await discardExtraction(env.DB, env.FILES, await getExtraction(env.DB, id), "a");
     expect((await getExtraction(env.DB, id)).status).toBe("discarded");
+  });
+});
+
+describe("people from a read link", () => {
+  const read = async (answer: Record<string, unknown>, cipher: NameCipher | null = names, text = ARTICLE_TEXT) => {
+    // The same answer for the retry and the fallback, so an answer that fails a check is still kept.
+    const { settings } = scriptedGemini([answer, answer, answer]);
+    return readLink(
+      { ...deps(settings, articleHtml("Patient dies after six-hour wait", text)), names: cipher },
+      { url: link(), sourceType: "article", pastedText: null, youtubeUrl: null, poster: null },
+      "a",
+    );
+  };
+
+  it("stores names encrypted with the review, moves them to the saved entry, and never in plain text", async () => {
+    const id = await read(goodAnswer({ incident_date: "2026-05-10", reported_date: "2026-05-11" }));
+    const waiting = await listPeople(env.DB, names, { extractionId: id });
+    expect(waiting.map((person) => [person.role, person.kind, person.name, person.visibility])).toEqual([
+      ["patient", "affected", "Rajan K.", "public"],
+      ["official", "official", "DMO Kollam", "public"],
+    ]);
+    expect(waiting[0].sourceOutlet).toBe("Example News");
+
+    const record = await getExtraction(env.DB, id);
+    const incidentId = await saveExtraction(env.DB, record, toEntryInput(record.result!, reference), reference, "reviewer@example.com");
+    expect(await listPeople(env.DB, names, { extractionId: id })).toEqual([]);
+    expect((await listPeople(env.DB, names, { incidentId })).map((person) => person.name)).toEqual(["Rajan K.", "DMO Kollam"]);
+
+    const dump = await databaseDump(env.DB);
+    expect(dump).not.toMatch(/rajan/i);
+    expect(dump).not.toContain("DMO Kollam");
+  });
+
+  it("drops a name the article doesn't print, keeping the person by role and age", async () => {
+    const id = await read(
+      goodAnswer({
+        incident_date: "2026-05-12",
+        reported_date: "2026-05-13",
+        people: [{ role: "patient", age: 62, gender: "M", named_in_source: true, is_minor: false, sexual_offence: false, name_as_printed: "Suresh P.", name_english: "Suresh P" }],
+        officials_named: [],
+      }),
+    );
+    const [person] = await listPeople(env.DB, names, { extractionId: id });
+    expect(person).toMatchObject({ name: null, hasName: false, age: 62, visibility: "private" });
+  });
+
+  it("keeps a minor private and marks anyone under 18 a minor", async () => {
+    const id = await read(
+      goodAnswer({
+        incident_date: "2026-05-14",
+        reported_date: "2026-05-15",
+        people: [{ role: "student", age: 15, gender: "F", named_in_source: true, is_minor: false, sexual_offence: false, name_as_printed: "Rajan K.", name_english: "Rajan K" }],
+        officials_named: [],
+      }),
+    );
+    const [person] = await listPeople(env.DB, names, { extractionId: id });
+    expect(person).toMatchObject({ isMinor: true, isProtected: true, visibility: "private", name: "Rajan K." });
+  });
+
+  it("without the name keys, stores people without names and says so", async () => {
+    const id = await read(goodAnswer({ incident_date: "2026-05-16", reported_date: "2026-05-17" }), null);
+    const record = await getExtraction(env.DB, id);
+    expect(record.problems.map((problem) => problem.field)).toContain("people");
+    const people = await listPeople(env.DB, null, { extractionId: id });
+    expect(people.map((person) => person.hasName)).toEqual([false]);
+  });
+
+  it("offers an entry naming the same person in the same district, whatever its date", async () => {
+    const earlier = await createEntry(env.DB, entryInput({ headlineEn: "Water supply cut for a week", summaryEn: "Taps ran dry.", incidentDate: "2026-06-20", categoryIds: [1], primaryCategoryId: 1 }), [article()], "a");
+    await addPerson(env.DB, names, earlier, { role: "resident", kind: "affected", age: null, gender: "M", name: "Manoj T", nameEnglish: "Manoj T", namedInSource: true, isMinor: false, sexualOffence: false, sourceOutlet: "Example News" }, "a");
+    const id = await read(
+      goodAnswer({
+        incident_date: "2026-10-25",
+        reported_date: "2026-10-26",
+        people: [{ role: "patient", age: 62, gender: "M", named_in_source: true, is_minor: false, sexual_offence: false, name_as_printed: "T. Manoj", name_english: "T Manoj" }],
+        officials_named: [],
+      }),
+      names,
+      ARTICLE_TEXT.replace("Rajan K.", "T. Manoj"),
+    );
+    const record = await getExtraction(env.DB, id);
+    expect(record.duplicates.find((candidate) => candidate.incidentId === earlier)).toMatchObject({ nameMatch: true });
+  });
+
+  it("adds only new named people when merged, and deletes a discarded review's people", async () => {
+    const target = await createEntry(env.DB, entryInput({ incidentDate: "2026-04-02" }), [article()], "a");
+    await addPerson(env.DB, names, target, { role: "patient", kind: "affected", age: 62, gender: "M", name: "Rajan K.", nameEnglish: "Rajeev K", namedInSource: true, isMinor: false, sexualOffence: false, sourceOutlet: null }, "a");
+
+    const merged = await read(goodAnswer({ incident_date: "2026-04-03", reported_date: "2026-04-04", people: [
+      { role: "patient", age: 62, gender: "M", named_in_source: true, is_minor: false, sexual_offence: false, name_as_printed: "Rajan K.", name_english: "Rajiv K" },
+      { role: "relative", age: null, gender: "unknown", named_in_source: false, is_minor: false, sexual_offence: false, name_as_printed: null, name_english: null },
+    ] }));
+    await mergeExtraction(env.DB, await getExtraction(env.DB, merged), target, "evidence", TODAY, "r");
+    expect((await listPeople(env.DB, names, { incidentId: target })).map((person) => person.name)).toEqual(["Rajan K.", "DMO Kollam"]);
+    expect(await listPeople(env.DB, names, { extractionId: merged })).toEqual([]);
+
+    const discarded = await read(goodAnswer({ incident_date: "2026-04-05", reported_date: "2026-04-06" }));
+    await discardExtraction(env.DB, env.FILES, await getExtraction(env.DB, discarded), "a");
+    expect(await listPeople(env.DB, names, { extractionId: discarded })).toEqual([]);
+  });
+});
+
+describe("merging keeps protection", () => {
+  it("hides a name the entry showed when the merged report says the person is a sexual-offence victim", async () => {
+    const target = await createEntry(env.DB, entryInput({ incidentDate: "2026-03-02" }), [article()], "a");
+    const elsewhere = await createEntry(env.DB, entryInput({ incidentDate: "2026-02-02" }), [article()], "a");
+    for (const id of [target, elsewhere]) {
+      await addPerson(env.DB, names, id, { role: "complainant", kind: "affected", age: 30, gender: "F", name: "Meera S.", nameEnglish: "Meera S", namedInSource: true, isMinor: false, sexualOffence: false, sourceOutlet: "Example News" }, "a");
+      await env.DB.batch([
+        env.DB.prepare(`UPDATE incidents SET workflow_status = 'verified', approved_by = 'a', approved_at = 'now' WHERE id = ?`).bind(id),
+        env.DB.prepare(`UPDATE evidence SET archive_status = 'archived', archive_url = 'https://web.archive.org/web/2026/https://news.example.com/x' WHERE incident_id = ?`).bind(id),
+      ]);
+    }
+    expect((await publicPeople(env.DB, [target, elsewhere], names)).map((person) => person.name)).toEqual(["Meera S.", "Meera S."]);
+
+    const { settings } = scriptedGemini([
+      goodAnswer({
+        incident_date: "2026-03-03",
+        reported_date: "2026-03-04",
+        people: [{ role: "complainant", age: 30, gender: "F", named_in_source: true, is_minor: false, sexual_offence: true, name_as_printed: "Meera S.", name_english: "Meera S" }],
+        officials_named: [],
+      }),
+    ]);
+    const id = await readLink(
+      deps(settings, articleHtml("Follow-up", ARTICLE_TEXT.replace("Rajan K.", "Meera S."))),
+      { url: link(), sourceType: "article", pastedText: null, youtubeUrl: null, poster: null },
+      "a",
+    );
+    await mergeExtraction(env.DB, await getExtraction(env.DB, id), target, "update", TODAY, "reviewer@example.com");
+
+    const [person] = await listPeople(env.DB, names, { incidentId: target });
+    expect(person).toMatchObject({ name: "Meera S.", sexualOffence: true, isProtected: true, visibility: "private" });
+    expect((await publicPeople(env.DB, [target, elsewhere], names)).map((row) => row.name)).toEqual([null, null]);
+    const audit = await env.DB.prepare(`SELECT after FROM audit_log WHERE action = 'protect_from_review' AND incident_id = ?`).bind(target).first<{ after: string }>();
+    expect(audit?.after).not.toContain("Meera");
   });
 });
 

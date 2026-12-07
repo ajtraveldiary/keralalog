@@ -163,7 +163,8 @@ export function checkExtraction(raw: unknown, context: CheckContext): CheckResul
     if (number !== null && (!Number.isFinite(number) || number < 0)) add(field, `${field} must be zero or more.`);
   }
 
-  // Names: each must be printed in the article, and protected ones never reach the summaries.
+  // Names: each must be printed in the article, and none reaches the headline or summaries
+  // (names are stored encrypted, in people only; minors and sexual-offence victims are never named).
   const article = normaliseForMatch(context.articleText);
   const summaries = normaliseForMatch(`${value.headline_en} ${value.summary_en} ${value.summary_ml}`);
   for (const person of value.people) {
@@ -172,8 +173,9 @@ export function checkExtraction(raw: unknown, context: CheckContext): CheckResul
     if (!name) continue;
     if (!appearsIn(name, article)) {
       add("people", `A name given for a ${person.role} doesn't appear in the article; give it exactly as printed, or null.`);
-    } else if ((person.is_minor || person.sexual_offence) && appearsIn(name, summaries)) {
-      add("summary_en", `The headline or a summary names a ${person.is_minor ? "minor" : "sexual-offence victim"}; describe them by role, age and place.`);
+    } else if (appearsIn(name, summaries)) {
+      const who = person.is_minor ? "a minor" : person.sexual_offence ? "a sexual-offence victim" : `the ${person.role}`;
+      add("summary_en", `The headline or a summary names ${who}; names go only in people. Describe them by role, age and place.`);
     }
   }
   for (const official of value.officials_named) {
@@ -213,13 +215,14 @@ function dedupeProblems(problems: Problem[]): Problem[] {
 /* ------------------------------------------------------- stored, no names */
 
 /**
- * The answer as stored: names removed (step 4 stores names encrypted, never
- * in plain text), everything else kept for the review screen and the quality log.
+ * The answer as stored: names removed (they are stored encrypted in
+ * people_private, never in plain text), everything else kept for the review
+ * screen and the quality log.
  */
 export function withoutNames(extraction: Extraction): Extraction {
   return {
     ...extraction,
-    people: extraction.people.map((person) => ({ ...person, name_as_printed: null })),
+    people: extraction.people.map((person) => ({ ...person, name_as_printed: null, name_english: null })),
     officials_named: [],
   };
 }

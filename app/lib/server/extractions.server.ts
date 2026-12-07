@@ -8,8 +8,9 @@
  * saves it (`saveExtraction`), adds it to an existing entry
  * (`mergeExtraction`), or throws it away (`discardExtraction`).
  *
- * Names never reach the database here: they are checked against the article
- * and then removed from the stored answer (step 4 stores them encrypted).
+ * Names never reach the database in plain text: each is checked against the
+ * article, removed from the stored answer, and stored encrypted in
+ * people_private with the review (moved to the entry when it is saved).
  */
 import { HARM_NUMBER_FIELDS } from "@/lib/entry-vocabulary";
 import {
@@ -34,7 +35,17 @@ import {
 import { ArticleFetchError, fetchArticle, MAX_ARTICLE_CHARS, type ArticlePage } from "@/lib/server/fetch-article.server";
 import { DEV_GEMINI_MODEL } from "@/lib/server/gemini-dev.server";
 import { GeminiError, toBase64, type GeminiSettings } from "@/lib/server/gemini.server";
+import { NAMES_OFF_MESSAGE, type NameCipher } from "@/lib/server/name-cipher.server";
 import { normaliseUrl } from "@/lib/server/normalise-url.server";
+import {
+  deleteReviewPeople,
+  incidentsSharingNames,
+  mergePeopleIntoEntry,
+  movePeopleToEntry,
+  peopleFromExtraction,
+  personInsert,
+  preparePeople,
+} from "@/lib/server/private/people.server";
 import type { ReferenceData } from "@/lib/server/reference.server";
 import { checkExtraction, toEntryInput, withoutNames, type CheckResult, type Problem } from "@/lib/server/validate-extraction.server";
 import { fetchYouTubeDetails, type YouTubeDetails } from "@/lib/server/youtube.server";
@@ -77,6 +88,8 @@ export interface ReadLinkDeps {
   files: R2Bucket;
   gemini: GeminiSettings | null;
   embedder: Embedder | null;
+  /** Name encryption; null stores people without names (production without the secrets). */
+  names: NameCipher | null;
   reference: ReferenceData;
   today: string;
   fetcher?: typeof fetch;
@@ -271,9 +284,19 @@ export async function readLink(deps: ReadLinkDeps, input: ReadLinkInput, actor: 
   }
   const extraction = run.best.extraction;
 
-  // 5. Duplicates.
+  // 5. People, names encrypted; then duplicates, with a shared name in the same district as a strong signal.
   const entry = toEntryInput(extraction, reference);
-  let duplicates: DuplicateCandidate[] = await findDuplicateCandidates(db, probeFor(entry, reference), { embedder: deps.embedder, today });
+  const people = await preparePeople(db, deps.names, peopleFromExtraction(extraction, text, page?.siteName ?? null, { namesStored: deps.names !== null }));
+  const problems = [...run.best.problems];
+  if (people.some((person) => person.nameDropped)) problems.push({ field: "people", message: NAMES_OFF_MESSAGE });
+  const nameKeys = [...new Set(people.map((person) => person.nameKey).filter((key): key is string => key !== null))];
+  const nameMatchIds = await incidentsSharingNames(db, nameKeys, entry.districtIds);
+
+  let duplicates: DuplicateCandidate[] = await findDuplicateCandidates(db, probeFor(entry, reference), {
+    embedder: deps.embedder,
+    today,
+    nameMatchIds,
+  });
   if (duplicates.length > 0) {
     duplicates = await judgeDuplicates(
       gemini,
@@ -332,17 +355,19 @@ export async function readLink(deps: ReadLinkDeps, input: ReadLinkInput, actor: 
           run.model,
           JSON.stringify(run.attempts),
           JSON.stringify(withoutNames(extraction)),
-          JSON.stringify(run.best.problems),
+          JSON.stringify(problems),
           JSON.stringify(duplicates),
           actor,
         ),
+      ...people.map((person) => personInsert(db, person, { openExtractionUrl: normalised }, actor)),
     ]);
     const id = inserted.results[0].id;
     await auditExtraction(db, actor, "read", id, null, {
       url: input.url,
       model: run.model,
       attempts: run.attempts.length,
-      problems: run.best.problems.length,
+      problems: problems.length,
+      people: people.length,
       duplicates: duplicates.map((candidate) => candidate.incidentId),
     });
     return id;
@@ -595,6 +620,7 @@ export async function saveExtraction(
     db
       .prepare(`UPDATE extractions SET status = 'saved', incident_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`)
       .bind(incidentId, record.id),
+    ...movePeopleToEntry(db, record.id, incidentId, actor),
     ...corrections.map((correction) =>
       db
         .prepare(
@@ -634,6 +660,7 @@ export async function mergeExtraction(
     db
       .prepare(`UPDATE extractions SET status = 'merged', incident_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?`)
       .bind(targetId, record.id),
+    ...mergePeopleIntoEntry(db, record.id, targetId, actor),
     db
       .prepare(`INSERT INTO audit_log (actor, action, entity, entity_id, incident_id, after) VALUES (?, ?, 'extraction', ?, ?, ?)`)
       .bind(actor, mode === "update" ? "merge_update" : "merge_evidence", record.id, targetId, JSON.stringify({ url: record.sourceUrl })),
@@ -673,10 +700,12 @@ async function deleteExtractionPosterIfUnused(db: D1Database, files: R2Bucket, k
 
 export async function discardExtraction(db: D1Database, files: R2Bucket, record: ExtractionRecord, actor: string): Promise<void> {
   assertOpen(record);
-  await db
-    .prepare(`UPDATE extractions SET status = 'discarded', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'open'`)
-    .bind(record.id)
-    .run();
+  await db.batch([
+    db
+      .prepare(`UPDATE extractions SET status = 'discarded', updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ? AND status = 'open'`)
+      .bind(record.id),
+    deleteReviewPeople(db, record.id),
+  ]);
   await auditExtraction(db, actor, "discard", record.id, null, { url: record.sourceUrl });
   await deleteExtractionPosterIfUnused(db, files, record.poster?.key ?? null, record.id);
 }

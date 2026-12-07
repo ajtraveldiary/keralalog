@@ -83,6 +83,13 @@
 	 * is retired on 15 Dec 2026 and its requests move to Gemini 4 Carbon at
 	 * the same price, so Carbon is set here. The key is a secret:
 	 * `wrangler secret put GEMINI_API_KEY` (in .dev.vars locally).
+	 *
+	 * Names of people (build plan step 4) are encrypted with two more
+	 * secrets, each 32 random bytes in base64: NAME_ENC_KEY (AES-GCM) and
+	 * NAME_HMAC_KEY (name keys for duplicate matching). Never in vars.
+	 * Without them `npm run dev` uses public stand-in keys and production
+	 * stores people without names. Losing NAME_ENC_KEY makes stored names
+	 * unreadable; changing NAME_HMAC_KEY breaks matching with older entries.
 	 */
 	"vars": {
 		"ACCESS_TEAM_DOMAIN": "",

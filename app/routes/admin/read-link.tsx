@@ -17,6 +17,7 @@ import { preparePoster } from "@/lib/server/evidence-files.server";
 import { readLink, ReadLinkError, todayInKerala, type SourceType } from "@/lib/server/extractions.server";
 import { formFailure, handleWriteError } from "@/lib/server/form-errors.server";
 import { geminiFromEnv } from "@/lib/server/gemini.server";
+import { nameCipherFromEnv } from "@/lib/server/name-cipher.server";
 import { POSTER_MAX_BYTES } from "@/lib/server/poster-image.server";
 import { loadReferenceData } from "@/lib/server/reference.server";
 import { isHttpUrl } from "@/lib/fields";
@@ -76,6 +77,7 @@ export async function action({ request, context }: Route.ActionArgs) {
         files: env.FILES,
         gemini,
         embedder: workersAiEmbedder(env.AI),
+        names: await nameCipherFromEnv(env, import.meta.env.DEV),
         reference: await loadReferenceData(env.DB),
         today: todayInKerala(),
       },

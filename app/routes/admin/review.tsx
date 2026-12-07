@@ -31,6 +31,8 @@ import {
   type MergeMode,
 } from "@/lib/server/extractions.server";
 import { formFailure, handleWriteError } from "@/lib/server/form-errors.server";
+import { nameCipherFromEnv } from "@/lib/server/name-cipher.server";
+import { listPeople, type PersonRecord } from "@/lib/server/private/people.server";
 import { loadReferenceData } from "@/lib/server/reference.server";
 import { toEntryInput, unmatchedAgencies } from "@/lib/server/validate-extraction.server";
 import { pageMeta } from "@/lib/site";
@@ -55,11 +57,14 @@ async function loadRecord(id: number) {
 }
 
 export async function loader({ params }: Route.LoaderArgs) {
-  const [record, reference] = await Promise.all([loadRecord(reviewId(params)), loadReferenceData(env.DB)]);
+  const id = reviewId(params);
+  const names = await nameCipherFromEnv(env, import.meta.env.DEV);
+  const [record, reference, people] = await Promise.all([loadRecord(id), loadReferenceData(env.DB), listPeople(env.DB, names, { extractionId: id })]);
   const result = record.result;
   return {
     record,
     reference,
+    people,
     values: result ? toEntryInput(result, reference) : undefined,
     outOfScope: isOutOfScope(result),
     mediaMismatches: (result?.media_checks ?? []).filter((check) => !check.matches_article),
@@ -159,6 +164,8 @@ export default function Review({ loaderData, actionData }: Route.ComponentProps)
       {isOpen ? (
         <>
           <Duplicates candidates={record.duplicates} failureMessage={failure && !failure.errors ? failure.message : undefined} />
+
+          <People people={loaderData.people} />
 
           <section aria-labelledby="entry-form-heading" className="flex flex-col gap-4">
             <h2 id="entry-form-heading" className="text-title-3-semibold text-text-primary">
@@ -324,6 +331,40 @@ function Checks({
   );
 }
 
+/** The people Gemini found, saved with the entry (or added to the entry it merges into) and editable there. */
+function People({ people }: { people: PersonRecord[] }) {
+  if (people.length === 0) return null;
+  return (
+    <section aria-labelledby="people-heading" className="flex flex-col gap-3 rounded-3xl border border-border-button-default p-5">
+      <div className="flex flex-col gap-1">
+        <h2 id="people-heading" className="text-headline-semibold text-text-primary">
+          People
+        </h2>
+        <p className="text-body-2-regular text-text-secondary">
+          Saved with the entry, names encrypted; check and change them on the entry page. Adding this link to an existing entry adds only
+          the named people that entry doesn&apos;t already have, and anyone marked protected here becomes protected there too.
+        </p>
+      </div>
+      <ul className="flex flex-col gap-2">
+        {people.map((person) => (
+          <li key={person.id} className="flex flex-wrap items-center gap-2 text-body-regular text-text-primary">
+            <Chip variant="caption" color={person.isProtected ? "rose" : person.visibility === "public" ? "lime" : "neutral"}>
+              {person.isProtected ? "Protected" : person.visibility === "public" ? "Name shown" : person.hasName ? "Name hidden" : "Not named"}
+            </Chip>
+            {person.name ? <bdi className="text-body-medium">{person.name}</bdi> : null}
+            <span className="text-text-secondary">
+              <bdi>{person.role}</bdi>
+              {person.age !== null ? `, ${person.age}` : ""}
+              {person.isMinor ? ", under 18" : ""}
+              {person.sexualOffence ? ", sexual-offence victim" : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function Duplicates({ candidates, failureMessage }: { candidates: DuplicateCandidate[]; failureMessage?: string }) {
   return (
     <section aria-labelledby="duplicates-heading" className="flex flex-col gap-3">
@@ -358,6 +399,7 @@ function DuplicateCard({ candidate }: { candidate: DuplicateCandidate }) {
       <div className="flex flex-wrap items-center gap-2">
         {verdict ? <Chip color={verdict.color}>{verdict.label}</Chip> : null}
         {candidate.identityMatch ? <Chip color="rose">Same order or document number</Chip> : null}
+        {candidate.nameMatch ? <Chip color="rose">Names the same person</Chip> : null}
         <StatusChip status={candidate.status as WorkflowStatus} />
         <span className="text-caption-1-regular tabular-nums text-text-secondary">
           {Math.round(candidate.similarity * 100)}% similar{candidate.method === "words" ? " (by words)" : ""}

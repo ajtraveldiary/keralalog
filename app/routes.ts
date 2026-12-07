@@ -23,6 +23,7 @@ export default [
       route("entries/new", "routes/admin/entry-new.tsx"),
       route("entries/:id", "routes/admin/entry-edit.tsx"),
       route("entries/:id/evidence", "routes/admin/entry-evidence.tsx"),
+      route("entries/:id/people", "routes/admin/entry-people.tsx"),
       route("files/:kind/:file", "routes/admin/stored-file.ts"),
       route("ministers", "routes/admin/ministers.tsx"),
       route("*", "routes/admin/not-found.tsx"),

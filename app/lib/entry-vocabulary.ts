@@ -168,6 +168,31 @@ export const EVIDENCE_TYPES: Option<EvidenceType>[] = [
   { value: "poster", label: "Outlet poster" },
 ];
 
+/**
+ * People named or described in a source (migrations/0006_people_private.sql).
+ * The kind sets the public wording: accused people and beneficiaries of a
+ * favour are "alleged" until an official finding or court order.
+ */
+export const PERSON_KIND_VALUES = ["affected", "accused", "beneficiary", "official"] as const;
+export type PersonKind = (typeof PERSON_KIND_VALUES)[number];
+
+export const PERSON_KINDS: (Option<PersonKind> & { description: string })[] = [
+  { value: "affected", label: "Affected", description: "Victim, patient, student or anyone harmed" },
+  { value: "accused", label: "Accused", description: "Shown as alleged until a court or official finding" },
+  { value: "beneficiary", label: "Beneficiary", description: "Of a favour or backdoor appointment; shown as alleged" },
+  { value: "official", label: "Official", description: "Acting in their role" },
+];
+
+export const GENDER_VALUES = ["M", "F", "other", "unknown"] as const;
+export type Gender = (typeof GENDER_VALUES)[number];
+
+export const GENDERS: Option<Gender>[] = [
+  { value: "F", label: "Woman" },
+  { value: "M", label: "Man" },
+  { value: "other", label: "Other" },
+  { value: "unknown", label: "Not stated" },
+];
+
 /** Numeric harm columns on `incidents`, in form order. */
 export const HARM_NUMBER_FIELDS = [
   { key: "deaths", label: "Deaths", kind: "count" },

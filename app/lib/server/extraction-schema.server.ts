@@ -106,6 +106,10 @@ function buildSchema(lists?: Lists) {
           is_minor: z.boolean(),
           sexual_offence: z.boolean().describe("True for the victim of a sexual offence."),
           name_as_printed: text.describe("The name exactly as the article prints it, in the article's script, or null."),
+          // Optional when parsing, so older answers still read; required in the schema sent to Gemini.
+          name_english: (lists ? text : text.optional()).describe(
+            "The same name in its usual English spelling (romanised if printed in Malayalam), or null when not named.",
+          ),
         }),
       )
       .describe("People affected or accused, other than officials acting in their role."),
@@ -180,7 +184,8 @@ export function extractionInstructions(reference: ReferenceData, today: string):
     "- Dates as YYYY-MM-DD; null when the source doesn't give one. Never invent a date. reported_date is the publication date.",
     "- districts: Kerala districts from the allowed list; statewide true when the failure affects the whole state.",
     "",
-    "People: list each person affected or accused. name_as_printed is the name exactly as printed (same spelling and script), or null when the article doesn't name them. officials_named are copied exactly as printed.",
+    "People: list each person affected or accused. name_as_printed is the name exactly as printed (same spelling and script), or null when the article doesn't name them; name_english is that name in its usual English spelling. officials_named are copied exactly as printed.",
+    "Names go only in people and officials_named: never put a person's name in the headline or summaries. Describe people there by role, age and place.",
     "",
     "Supporting media: when a poster image or a video title is sent with the article, add one media_checks item for each, saying whether it reports the same incident (date, place, what happened) as the article, with a one-line reason.",
   ].join("\n");

@@ -45,7 +45,20 @@ export default function Legal() {
         </h2>
         <p className="text-body-regular text-text-primary">
           Names of children and of victims of sexual offences are never shown, even when a news
-          report printed them. Visitors have no accounts and the site sets no tracking cookies.
+          report printed them. Other names are shown only as the outlet printed them, credited to
+          that outlet. Stored names are encrypted. Visitors have no accounts and the site sets no
+          tracking cookies.
+        </p>
+      </section>
+
+      <section id="removal" aria-labelledby="removal-heading" className="flex scroll-mt-6 flex-col gap-3">
+        <h2 id="removal-heading" className="text-title-2-semibold text-text-primary">
+          Asking for a name to be hidden
+        </h2>
+        <p className="text-body-regular text-text-primary">
+          A person named in an entry, or their family, can ask for the name to be hidden. Once hidden
+          at their request, it stays hidden. A request form and contact address are added before the
+          site launches.
         </p>
       </section>
     </article>

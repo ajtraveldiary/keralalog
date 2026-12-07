@@ -9,8 +9,12 @@
  *    number match ranked first.
  * 3. Gemini judges the top 3: same incident, follow-up or different.
  *
+ * Entries that name the same person (an exact name key match, found by
+ * private/people.server.ts) in the same district join the candidates
+ * whatever their date, ranked after an identity match.
+ *
  * A person confirms every merge; this only suggests. Retracted entries are
- * never offered. `name_key` matching joins in step 4.
+ * never offered.
  */
 import { z } from "zod";
 
@@ -72,6 +76,8 @@ export interface DuplicateCandidate {
   method: "embedding" | "words";
   /** Same order or document number: the same thing, whatever the dates say. */
   identityMatch: boolean;
+  /** Names a person the new report names (same name key, same district). Absent on reviews read before step 4. */
+  nameMatch?: boolean;
   verdict: DuplicateVerdict | null;
   reason: string | null;
 }
@@ -101,6 +107,21 @@ function identityValue(value: unknown): string | null {
 
 function placeholders(values: readonly unknown[]): string {
   return values.map(() => "?").join(", ");
+}
+
+const CANDIDATE_COLUMNS = `i.id, i.headline_en, i.summary_en, i.place, i.institution, i.incident_date, i.reported_date,
+  i.entry_type, i.workflow_status, i.type_fields,
+  (SELECT group_concat(d.name_en, ', ') FROM incident_districts x JOIN districts d ON d.id = x.district_id
+    WHERE x.incident_id = i.id) AS districts`;
+
+/** Rows for entries found by a shared name, outside the date window. */
+async function rowsById(db: D1Database, ids: readonly number[]): Promise<CandidateRow[]> {
+  if (ids.length === 0) return [];
+  const { results } = await db
+    .prepare(`SELECT ${CANDIDATE_COLUMNS} FROM incidents i WHERE i.id IN (${placeholders(ids)}) AND i.accuracy != 'retracted'`)
+    .bind(...ids)
+    .all<CandidateRow>();
+  return results;
 }
 
 /** Candidate rows: same area and (for incidents) within ±7 days. */
@@ -138,10 +159,7 @@ async function candidateRows(db: D1Database, probe: DuplicateProbe, today: strin
 
   const { results } = await db
     .prepare(
-      `SELECT i.id, i.headline_en, i.summary_en, i.place, i.institution, i.incident_date, i.reported_date,
-              i.entry_type, i.workflow_status, i.type_fields,
-              (SELECT group_concat(d.name_en, ', ') FROM incident_districts x JOIN districts d ON d.id = x.district_id
-                WHERE x.incident_id = i.id) AS districts
+      `SELECT ${CANDIDATE_COLUMNS}
        FROM incidents i
        WHERE ${where.join(" AND ")}
        ORDER BY abs(julianday(coalesce(i.incident_date, i.reported_date, substr(i.created_at, 1, 10))) - julianday(?)), i.id DESC
@@ -235,10 +253,18 @@ async function similarities(
 export async function findDuplicateCandidates(
   db: D1Database,
   probe: DuplicateProbe,
-  { embedder, today, limit = 3 }: { embedder: Embedder | null; today: string; limit?: number },
+  {
+    embedder,
+    today,
+    limit = 3,
+    nameMatchIds = [],
+  }: { embedder: Embedder | null; today: string; limit?: number; nameMatchIds?: readonly number[] },
 ): Promise<DuplicateCandidate[]> {
-  const rows = await candidateRows(db, probe, today);
+  const windowRows = await candidateRows(db, probe, today);
+  const seen = new Set(windowRows.map((row) => row.id));
+  const rows = [...windowRows, ...(await rowsById(db, nameMatchIds.filter((id) => !seen.has(id))))];
   if (rows.length === 0) return [];
+  const sharesName = new Set(nameMatchIds);
 
   const { scores, method } = await similarities(db, embedder, probeText(probe), rows);
   const probeIds = new Set(IDENTITY_KEYS.map((key) => identityValue(probe.typeFields[key])).filter(Boolean));
@@ -267,13 +293,20 @@ export async function findDuplicateCandidates(
       similarity: Math.round((scores.get(row.id) ?? 0) * 1000) / 1000,
       method,
       identityMatch,
+      nameMatch: sharesName.has(row.id),
       verdict: null,
       reason: null,
     };
   });
 
   return candidates
-    .sort((a, b) => Number(b.identityMatch) - Number(a.identityMatch) || b.similarity - a.similarity || b.incidentId - a.incidentId)
+    .sort(
+      (a, b) =>
+        Number(b.identityMatch) - Number(a.identityMatch) ||
+        Number(b.nameMatch) - Number(a.nameMatch) ||
+        b.similarity - a.similarity ||
+        b.incidentId - a.incidentId,
+    )
     .slice(0, limit);
 }
 

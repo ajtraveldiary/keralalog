@@ -2,6 +2,7 @@
 import { HARM_NUMBER_FIELDS } from "@/lib/entry-vocabulary";
 import type { NewEvidence } from "@/lib/server/entries.server";
 import type { EntryInput } from "@/lib/server/entry-form.server";
+import { createNameCipher, type NameCipher } from "@/lib/server/name-cipher.server";
 
 // Seed ids from migrations/0003_seed.sql.
 export const HEALTH_DEPARTMENT = 7;
@@ -188,7 +189,7 @@ export function goodAnswer(overrides: Record<string, unknown> = {}): Record<stri
       compensation_pending: null,
       other: null,
     },
-    people: [{ role: "patient", age: 62, gender: "M", named_in_source: true, is_minor: false, sexual_offence: false, name_as_printed: "Rajan K." }],
+    people: [{ role: "patient", age: 62, gender: "M", named_in_source: true, is_minor: false, sexual_offence: false, name_as_printed: "Rajan K.", name_english: "Rajan K" }],
     officials_named: ["DMO Kollam"],
     govt_response: "Inquiry ordered",
     govt_disputes: false,
@@ -207,4 +208,29 @@ export function geminiResponse(answer: unknown, status = 200): Response {
       ? { candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] }, finishReason: "STOP" }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 } }
       : { error: { message: "Simulated failure", status: "UNAVAILABLE" } };
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+/* ------------------------------------------------------------------ names */
+
+/** 32 bytes, base64, made from a seed: test keys only. */
+export function testKey(seed: number): string {
+  return btoa(String.fromCharCode(...Array.from({ length: 32 }, (_, index) => (index * 7 + seed) & 0xff)));
+}
+
+/** A name cipher with fixed test keys. */
+export function testCipher(): Promise<NameCipher> {
+  return createNameCipher(testKey(1), testKey(2));
+}
+
+/** Every user table, as text: for "no plaintext names in the database" checks. */
+export async function databaseDump(db: D1Database): Promise<string> {
+  const { results: tables } = await db
+    .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%'`)
+    .all<{ name: string }>();
+  const parts: string[] = [];
+  for (const { name } of tables) {
+    const { results } = await db.prepare(`SELECT * FROM "${name.replaceAll('"', '""')}"`).all();
+    parts.push(`${name}: ${JSON.stringify(results)}`);
+  }
+  return parts.join("\n");
 }

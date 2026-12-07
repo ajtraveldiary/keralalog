@@ -11,10 +11,11 @@ How to build the site described in [Kerala Log — Project Plan](Kerala%20Log%20
 - **Step 1 is done** (Dec 7, 2026): Access JWT auth on `/admin` (fails closed until `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` are set; `dev@localhost` in local dev), migrations 0001–0003 with seed data, entry form with evidence rules enforced on the server, review workflow, ministers page, audit log on every write. 69 tests pass. Accessibility and security reviews run at the end of the step.
 - **Step 2 is done** (Dec 7, 2026), except the one run against the real Wayback Machine, which waits for the archive.org keys: posters (pick, drop or paste, converted to WebP in the browser, checked again and deduplicated by hash in the Worker), R2 bucket `kerala-log-files` (`FILES`) for posters and document PDFs, `wayback-archive` queue and 30-minute cron with retries, YouTube oEmbed, AMP and mobile link normalisation, the Verified rule. A local stand-in for SPN2 is used in `npm run dev` until the keys are set. 119 tests pass.
 - **Step 3 is built** (Dec 7, 2026), except the done-when run with a real Kerala news link, which waits for the `GEMINI_API_KEY` secret: `/admin/read` (link, pasted-text fallback, optional video or poster) and `/admin/reviews/:id` (pre-filled entry form, failed checks, poster/video mismatch flags, duplicate candidates with "Add as evidence" and "Save as update" behind a confirmation dialog, discard). Article fetching with SSRF guards, Gemini structured output with retry and escalation, the plan's validation checks, duplicate search (normalised link, then bge-m3 embeddings through the `AI` binding, word overlap as a fallback, then a Gemini judgment of the top 3), `review_corrections` and `embeddings` tables (migration 0005). Names Gemini finds are checked against the article, then dropped before storage until step 4 encrypts them. A local stand-in for Gemini is used in `npm run dev` without the key. 158 tests pass. Changes from this plan: the fallback is Gemini 4 Carbon, because Argon is retired on 15 Dec 2026; no temperature is sent, because Gemini 3+ models are tuned for the default, and `thinkingLevel: "low"` is used instead.
+- **Step 4 is done** (Dec 7, 2026), except setting the two secrets in production: `people_private` (migration 0006) with names AES-GCM encrypted (`NAME_ENC_KEY`) and HMAC name keys (`NAME_HMAC_KEY`) of the folded English spelling; the visibility table as functions and again as CHECK constraints and triggers (protected ⇒ private, protection one-way, a protected name key never public anywhere); names from "Read a link" stored encrypted with the review and moved to the entry on save; shared name keys in the same district offered as duplicates; People panel on the entry page; `removal_requests` (admins log email requests; the form comes in step 8); `publicPeople` for step 5's pages. Local stand-in keys in `npm run dev`. The security review found one problem (merging a review into an entry could drop a person's protection), now fixed and tested. 198 tests pass.
 - Ministers are entered by hand in `/admin/ministers` from official notifications; none are seeded.
 - BoardUI installed: buttons, direction, input, textarea, select, combobox, checkbox, radio, date-picker, number-field, badges, table, tabs, segmented-control, toast, file-upload.
 - No linter.
-- Next: step 4.
+- Next: step 5.
 
 ## Skills and tools, and when to use them
 
@@ -36,7 +37,7 @@ How to build the site described in [Kerala Log — Project Plan](Kerala%20Log%20
 ## Conventions for every step
 
 - **Server-only code** lives in `app/lib/server/**/*.server.ts` (React Router's `.server` modules never ship to the browser). Database queries, Gemini, Wayback, crypto and secrets are only imported from there.
-- **Private data boundary:** anything that reads `people_private` lives in `app/lib/server/private/` and is imported only by `/admin` routes. Public loaders use a single `public-queries.server.ts` module that filters to `workflow_status = 'verified'` and excludes retracted entries from counts.
+- **Private data boundary:** anything that reads `people_private` lives in `app/lib/server/private/` and is imported only by `/admin` routes. Public loaders use a single `public-queries.server.ts` module that filters to `workflow_status = 'verified'` and excludes retracted entries from counts; its `publicPeople` is the one public read of `people_private`, and its SQL returns a name's ciphertext only when the name may be shown. `privacy-boundary.test.ts` checks both on the source.
 - **Bindings** are read with `import { env } from "cloudflare:workers"`. After editing `wrangler.jsonc`, run `npm run cf-typegen`.
 - **Secrets** only via `wrangler secret put` (and a git-ignored `.dev.vars` locally). Model IDs, Access team domain and Turnstile site key are plain `vars`.
 - **Database changes** only through D1 migrations in `migrations/` (`wrangler d1 migrations create`, applied `--local` in dev). Seed data is a migration too, so every environment has the same reference lists.
@@ -152,7 +153,9 @@ The order follows the plan's build order. Step 0 is setup the plan assumes but d
 
 **Done when:** a real Kerala news link produces a valid, reviewable draft in under ~15 s; a repeat of a known story is offered as a merge.
 
-### Step 4 — Private name storage and visibility rules
+### Step 4 — Private name storage and visibility rules (done)
+
+**As built:** the encryption primitives are `app/lib/server/name-cipher.server.ts` (not under `private/`, because the public query decrypts showable names with them; they read no tables); `private/people.server.ts` holds every admin read and write. Gemini also returns `name_english`, the key's source. The name key folds common romanised spellings (ee/i, oo/u, th/t, doubled letters…), drops titles and puts initials last, so "rajeev k", "Rajiv K." and "K. Rajeev" match. A protected person's name key goes into `protected_name_keys` once their entry is saved, and that name is then private everywhere, so deleting and re-adding a person can't reveal it. Names may not appear in headlines or summaries (Gemini's answer fails the check; the entry page warns about hand-written text), so a database dump holds no plaintext name. Accused people and beneficiaries are always "alleged" for now; step 6's case stages can lift that. The "Request removal" link itself goes on step 5's entry pages, pointing at `/legal#removal` until step 8's form.
 
 **Goal:** names are stored encrypted, shown only when allowed, and protected names can never be shown.
 
