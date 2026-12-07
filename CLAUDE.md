@@ -16,6 +16,7 @@ Read the plan's relevant section before building a feature; it is the source of 
 Site rules from the user:
 
 - The home page (`/`) is the dashboard: a first-time visitor sees the figures first, with no intro text above them.
+- Keep BoardUI's theme colour tokens as BoardUI defines them, for now, even where an accessibility review finds a contrast below AA (dark-mode secondary text, tertiary text, primary button, input fill). Don't change `styles/theme.css` for contrast unless the user asks; within that, pick the token with more contrast when it carries information (secondary over tertiary).
 - Help text, explanations and disclaimers never sit on the page as paragraphs. They live on their own pages (`/about`, `/legal`) and are reached through very small text links (`text-caption-1`, tertiary text colour), mainly in the footer.
 
 Paths in those rules are relative to `app/`: components live in `app/components/`, and `@/` maps to `app/` (see `boardui.json` and `tsconfig.cloudflare.json`). `.cursor/rules/boardui.mdc` holds the same rules for Cursor; keep the two in step if either changes.
