@@ -14,10 +14,13 @@ export function EntryList({
   result,
   empty,
   label = "Entries",
+  headingLevel = 2,
 }: {
   result: EntryPage;
   empty: ReactNode;
   label?: string;
+  /** 3 when the list sits under its own h2. */
+  headingLevel?: 2 | 3;
 }) {
   const location = useLocation();
   const hrefFor = (page: number) => pageHref(location.pathname, location.search, page);
@@ -41,7 +44,7 @@ export function EntryList({
         <ul className="flex flex-col gap-3">
           {result.entries.map((entry) => (
             <li key={entry.id}>
-              <EntryCard entry={entry} />
+              <EntryCard entry={entry} headingLevel={headingLevel} />
             </li>
           ))}
         </ul>

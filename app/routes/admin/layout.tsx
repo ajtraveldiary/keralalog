@@ -10,6 +10,7 @@ const NAV: SiteNavItem[] = [
   { to: "/admin/read", label: "Read a link" },
   { to: "/admin/entries/new", label: "Add entry" },
   { to: "/admin/ministers", label: "Ministers" },
+  { to: "/admin/indicators", label: "Figures" },
   { to: "/", label: "Public site" },
 ];
 

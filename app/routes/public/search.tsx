@@ -21,6 +21,8 @@ import { loadReferenceData } from "@/lib/server/reference.server";
 import { pageMeta, PUBLIC_CACHE_CONTROL } from "@/lib/site";
 
 const ANY = "any";
+/** Tags a reader can filter by; `?tag=fiscal-stress` is linked from the state finances page. */
+const TAGS = [{ value: "fiscal-stress", label: "Fiscal stress" }];
 const MAX_QUERY_LENGTH = 200;
 
 export async function loader({ request }: Route.LoaderArgs) {
@@ -33,6 +35,7 @@ export async function loader({ request }: Route.LoaderArgs) {
   const department = reference.departments.find((item) => item.slug === read("department")) ?? null;
   const district = reference.districts.find((item) => item.slug === read("district")) ?? null;
   const entryType = ENTRY_TYPES.find((item) => item.value === read("type")) ?? null;
+  const tag = TAGS.find((item) => item.value === read("tag")) ?? null;
 
   const result = await listPublicEntries(
     env.DB,
@@ -42,6 +45,7 @@ export async function loader({ request }: Route.LoaderArgs) {
       departmentId: department?.id,
       districtId: district?.id,
       entryType: entryType?.value,
+      fiscalStress: tag?.value === "fiscal-stress",
     },
     pageFromUrl(url),
   );
@@ -53,13 +57,15 @@ export async function loader({ request }: Route.LoaderArgs) {
       department: department?.slug ?? ANY,
       district: district?.slug ?? ANY,
       type: entryType?.value ?? ANY,
+      tag: tag?.value ?? ANY,
     },
-    filtered: Boolean(q || category || department || district || entryType),
+    filtered: Boolean(q || category || department || district || entryType || tag),
     options: {
       categories: reference.categories.map((item) => ({ value: item.slug, label: item.nameEn })),
       departments: reference.departments.map((item) => ({ value: item.slug, label: item.nameEn })),
       districts: reference.districts.map((item) => ({ value: item.slug, label: item.nameEn })),
       types: ENTRY_TYPES.map((item) => ({ value: item.value, label: item.label })),
+      tags: TAGS,
     },
     result,
   };
@@ -123,11 +129,12 @@ export default function Search({ loaderData }: Route.ComponentProps) {
             {searching ? "Searching…" : "Search"}
           </Button>
         </div>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <Filter name="category" label="Category" any="Any category" value={selected.category} options={options.categories} />
           <Filter name="department" label="Department" any="Any department" value={selected.department} options={options.departments} />
           <Filter name="district" label="District" any="Any district" value={selected.district} options={options.districts} />
           <Filter name="type" label="Entry type" any="Any type" value={selected.type} options={options.types} />
+          <Filter name="tag" label="Tag" any="Any tag" value={selected.tag} options={options.tags} />
         </div>
       </Form>
 

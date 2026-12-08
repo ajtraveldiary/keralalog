@@ -1,7 +1,15 @@
 import type { ReactNode } from "react";
 import { data, Link, redirect } from "react-router";
 import { env } from "cloudflare:workers";
-import { RiArchiveLine, RiExternalLinkLine, RiFilePdf2Line, RiShieldCheckLine } from "@remixicon/react";
+import {
+  RiArchiveLine,
+  RiCheckboxBlankCircleLine,
+  RiCheckboxCircleFill,
+  RiExternalLinkLine,
+  RiFilePdf2Line,
+  RiRecordCircleFill,
+  RiShieldCheckLine,
+} from "@remixicon/react";
 
 import type { Route } from "./+types/entry";
 import { Chip } from "@/components/base/badges/chip";
@@ -9,7 +17,7 @@ import { Breadcrumb, BreadcrumbItem } from "@/components/base/breadcrumb/breadcr
 import { EntryFlags } from "@/components/site/entry-card";
 import { PublicError } from "@/components/site/public-error";
 import { entryIdFromSlug } from "@/lib/entry-slug";
-import { EVIDENCE_TYPES } from "@/lib/entry-vocabulary";
+import { CASE_STAGES, CASE_STEPS, EVIDENCE_TYPES, type CaseStage } from "@/lib/entry-vocabulary";
 import { formatDate } from "@/lib/format";
 import { nameCipherFromEnv } from "@/lib/server/name-cipher.server";
 import { getPublicEntry, type PublicEvidence, type PublicFact } from "@/lib/server/public-queries.server";
@@ -73,7 +81,12 @@ export default function EntryPage({ loaderData }: Route.ComponentProps) {
           <Chip variant="caption" color="soft">
             {entry.entryTypeLabel}
           </Chip>
-          <EntryFlags accuracy={entry.accuracy} politicalAllegation={entry.politicalAllegation} />
+          <EntryFlags
+            accuracy={entry.accuracy}
+            politicalAllegation={entry.politicalAllegation}
+            standing={entry.standing}
+            fiscalStress={entry.fiscalStress}
+          />
         </p>
 
         <h1 id="entry-heading" className="max-w-4xl text-display-4-semibold text-balance text-text-primary">
@@ -120,6 +133,12 @@ export default function EntryPage({ loaderData }: Route.ComponentProps) {
             </p>
           ) : null}
         </section>
+      ) : null}
+
+      {entry.caseStage ? (
+        <Section id="case" title="Case stage">
+          <CaseStages stage={entry.caseStage} />
+        </Section>
       ) : null}
 
       {entry.harm.length > 0 ? (
@@ -260,7 +279,8 @@ export default function EntryPage({ loaderData }: Route.ComponentProps) {
                   <time dateTime={update.date} className="tabular-nums">
                     {formatDate(update.date)}
                   </time>
-                  <span>{update.kind}</span>
+                  <span>{update.kindLabel}</span>
+                  {update.caseStageLabel ? <span className="text-text-primary">Case stage: {update.caseStageLabel}</span> : null}
                 </p>
                 <p className="text-body-regular text-text-primary">{update.summaryEn}</p>
                 {update.summaryMl ? (
@@ -293,6 +313,34 @@ export default function EntryPage({ loaderData }: Route.ComponentProps) {
         </Link>
       </footer>
     </article>
+  );
+}
+
+/** The five steps of a corruption case, with the one it has reached marked. Plain markup. */
+function CaseStages({ stage }: { stage: CaseStage }) {
+  const current = CASE_STAGES.find((option) => option.value === stage) ?? CASE_STAGES[0];
+  return (
+    <ol className="flex max-w-3xl flex-col gap-2 sm:flex-row sm:flex-wrap sm:gap-x-6">
+      {CASE_STEPS.map(({ step, label }) => {
+        const isCurrent = step === current.step;
+        const reached = step <= current.step;
+        const Icon = isCurrent ? RiRecordCircleFill : reached ? RiCheckboxCircleFill : RiCheckboxBlankCircleLine;
+        return (
+          <li
+            key={step}
+            aria-current={isCurrent ? "step" : undefined}
+            className={cx(
+              "flex items-center gap-1.5 text-body-regular",
+              isCurrent ? "text-body-semibold text-text-primary" : reached ? "text-text-primary" : "text-text-secondary",
+            )}
+          >
+            <Icon aria-hidden className={cx("size-4 shrink-0", reached ? "text-foreground-icon-primary" : "text-foreground-icon-tertiary")} />
+            {isCurrent && step === 5 ? current.label : label}
+            {isCurrent ? <span className="sr-only"> (current stage)</span> : null}
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 

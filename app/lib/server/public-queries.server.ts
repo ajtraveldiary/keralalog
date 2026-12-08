@@ -13,9 +13,17 @@ import { entryPath } from "@/lib/entry-slug";
 import {
   ACCURACY,
   AFFECTED_GROUPS,
+  CASE_STAGES,
+  CASE_STEPS,
+  CORRUPTION_SLUG,
   entryTypeDefinition,
+  FAVOURITISM_SLUG,
   HARM_NUMBER_FIELDS,
+  isCaseStage,
   OUTCOMES,
+  updateKindLabel,
+  WASTEFUL_SPENDING_SLUG,
+  type CaseStage,
   type EntryType,
   type EvidenceType,
   type Gender,
@@ -24,6 +32,7 @@ import {
 } from "@/lib/entry-vocabulary";
 import { isFieldVisible, type FieldDefinition, type FieldValues } from "@/lib/fields";
 import { formatCount, formatDate, formatRupees } from "@/lib/format";
+import { currentCaseStage, standingFlags, type StandingFlag } from "@/lib/standing";
 import { ftsMatchExpression } from "@/lib/search-query";
 import type { ArchiveStatus } from "@/lib/server/entries.server";
 import { isPrimaryEvidence } from "@/lib/server/evidence-rules.server";
@@ -45,12 +54,18 @@ export function isPubliclyVerified(
   return status === "verified" && evidence.some((item) => isPrimaryEvidence(item.type) && item.archiveStatus === "archived");
 }
 
-/** True when a stored file (poster or document PDF) belongs to a public entry. */
+/**
+ * True when a stored file (poster or document PDF) belongs to a public entry,
+ * or is the archived source document of an official figure.
+ */
 export async function isPublicFile(db: D1Database, key: string): Promise<boolean> {
   const row = await db
     .prepare(
       `SELECT 1 FROM evidence e JOIN incidents i ON i.id = e.incident_id
-       WHERE e.file_key = ? AND ${VERIFIED_ENTRY_SQL}
+       WHERE e.file_key = ?1 AND ${VERIFIED_ENTRY_SQL}
+       UNION ALL
+       SELECT 1 FROM indicator_sources s WHERE s.file_key = ?1 AND s.archive_status = 'archived'
+         AND EXISTS (SELECT 1 FROM indicator_values v WHERE v.source_id = s.id)
        LIMIT 1`,
     )
     .bind(key)
@@ -162,6 +177,9 @@ export interface PublicEntryCard {
   primaryCategory: CategoryLabel | null;
   accuracy: string;
   politicalAllegation: boolean;
+  fiscalStress: boolean;
+  /** "Alleged", case stage or confirmation, for corruption and favouritism entries. */
+  standing: StandingFlag[];
 }
 
 export interface EntryFilter {
@@ -169,6 +187,8 @@ export interface EntryFilter {
   departmentId?: number | null;
   districtId?: number | null;
   entryType?: EntryType | null;
+  /** Only entries tagged "fiscal stress". */
+  fiscalStress?: boolean;
   /** What the reader typed; turned into a safe FTS5 query. */
   query?: string | null;
 }
@@ -202,6 +222,7 @@ function filterSql(filter: EntryFilter): { join: string; where: string; params: 
     where.push(`i.entry_type = ?`);
     params.push(filter.entryType);
   }
+  if (filter.fiscalStress) where.push(`i.fiscal_stress = 1`);
   const match = filter.query ? ftsMatchExpression(filter.query) : null;
   if (match) {
     where.push(`incidents_fts MATCH ?`);
@@ -215,7 +236,45 @@ function filterSql(filter: EntryFilter): { join: string; where: string; params: 
   };
 }
 
-const CARD_COLUMNS = `i.id, i.headline_en, i.summary_en, i.entry_type, i.statewide, i.accuracy, i.political_allegation,
+/**
+ * Columns on an `incidents` row aliased `i` that say how far an allegation
+ * has been tested: whether it carries Corruption or Favouritism, its case
+ * stages, and a favour's confirmation (app/lib/standing.ts).
+ */
+const STANDING_COLUMNS = `
+  EXISTS (SELECT 1 FROM incident_categories sc JOIN categories scc ON scc.id = sc.category_id
+          WHERE sc.incident_id = i.id AND scc.slug = '${CORRUPTION_SLUG}') AS is_corruption,
+  EXISTS (SELECT 1 FROM incident_categories sf JOIN categories sfc ON sfc.id = sf.category_id
+          WHERE sf.incident_id = i.id AND sfc.slug = '${FAVOURITISM_SLUG}') AS is_favour,
+  json_extract(i.category_fields, '$."${CORRUPTION_SLUG}".case_stage') AS initial_stage,
+  (SELECT u.case_stage FROM updates u WHERE u.incident_id = i.id AND u.case_stage IS NOT NULL
+   ORDER BY u.update_date DESC, u.id DESC LIMIT 1) AS latest_stage,
+  json_extract(i.category_fields, '$."${FAVOURITISM_SLUG}".confirmed_by') AS confirmed_by,
+  json_extract(i.category_fields, '$."${FAVOURITISM_SLUG}".favour_type') AS favour_type`;
+
+interface StandingRow {
+  is_corruption: number;
+  is_favour: number;
+  initial_stage: unknown;
+  latest_stage: unknown;
+  confirmed_by: unknown;
+  favour_type: unknown;
+}
+
+function stageOf(row: StandingRow): CaseStage | null {
+  return row.is_corruption === 1 ? currentCaseStage(row.initial_stage, row.latest_stage) : null;
+}
+
+function standingOf(row: StandingRow): StandingFlag[] {
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  return standingFlags({
+    caseStage: stageOf(row),
+    favour: row.is_favour === 1 ? { confirmedBy: text(row.confirmed_by), favourType: text(row.favour_type) } : null,
+  });
+}
+
+const CARD_COLUMNS = `i.id, i.headline_en, i.summary_en, i.entry_type, i.statewide, i.accuracy, i.political_allegation, i.fiscal_stress,
+  ${STANDING_COLUMNS},
   ${SORT_DATE_SQL} AS sort_date,
   c.slug AS category_slug, c.name_en AS category_name_en, c.name_ml AS category_name_ml,
   (SELECT group_concat(name_en, '|') FROM (
@@ -225,7 +284,7 @@ const CARD_COLUMNS = `i.id, i.headline_en, i.summary_en, i.entry_type, i.statewi
 const CARD_JOINS = `LEFT JOIN incident_categories pc ON pc.incident_id = i.id AND pc.is_primary = 1
   LEFT JOIN categories c ON c.id = pc.category_id`;
 
-interface CardRow {
+interface CardRow extends StandingRow {
   id: number;
   headline_en: string;
   summary_en: string | null;
@@ -233,6 +292,7 @@ interface CardRow {
   statewide: number;
   accuracy: string;
   political_allegation: number;
+  fiscal_stress: number;
   sort_date: string | null;
   category_slug: string | null;
   category_name_en: string | null;
@@ -256,6 +316,8 @@ function toCard(row: CardRow): PublicEntryCard {
       : null,
     accuracy: row.accuracy,
     politicalAllegation: row.political_allegation === 1,
+    fiscalStress: row.fiscal_stress === 1,
+    standing: standingOf(row),
   };
 }
 
@@ -330,6 +392,9 @@ export interface PublicUpdate {
   id: number;
   date: string;
   kind: string;
+  kindLabel: string;
+  caseStage: CaseStage | null;
+  caseStageLabel: string | null;
   summaryEn: string;
   summaryMl: string | null;
   sourceUrl: string | null;
@@ -365,6 +430,10 @@ export interface PublicEntry {
   accuracyLabel: string;
   accuracyNote: string | null;
   politicalAllegation: boolean;
+  fiscalStress: boolean;
+  standing: StandingFlag[];
+  /** Corruption entries: the stage the case has reached. */
+  caseStage: CaseStage | null;
   categories: (CategoryLabel & { isPrimary: boolean })[];
   departments: (PublicPlace & { minister: string | null; ministerMl: string | null })[];
   districts: PublicPlace[];
@@ -429,7 +498,8 @@ function harmFacts(row: Record<string, unknown>): PublicFact[] {
 export async function getPublicEntry(db: D1Database, id: number, cipher: NameCipher | null): Promise<PublicEntry | null> {
   const row = await db
     .prepare(
-      `SELECT i.*, r.title_en AS rule_title FROM incidents i LEFT JOIN inclusion_rules r ON r.key = i.inclusion_rule
+      `SELECT i.*, r.title_en AS rule_title, ${STANDING_COLUMNS}
+       FROM incidents i LEFT JOIN inclusion_rules r ON r.key = i.inclusion_rule
        WHERE i.id = ? AND ${VERIFIED_ENTRY_SQL}`,
     )
     .bind(id)
@@ -474,7 +544,7 @@ export async function getPublicEntry(db: D1Database, id: number, cipher: NameCip
       .bind(id),
     db
       .prepare(
-        `SELECT id, update_date, kind, summary_en, summary_ml, source_url FROM updates
+        `SELECT id, update_date, kind, case_stage, summary_en, summary_ml, source_url FROM updates
          WHERE incident_id = ? ORDER BY update_date, id`,
       )
       .bind(id),
@@ -522,6 +592,9 @@ export async function getPublicEntry(db: D1Database, id: number, cipher: NameCip
     accuracyLabel: ACCURACY.find((option) => option.value === row.accuracy)?.label ?? String(row.accuracy),
     accuracyNote: str(row.accuracy_note),
     politicalAllegation: row.political_allegation === 1,
+    fiscalStress: row.fiscal_stress === 1,
+    standing: standingOf(row as unknown as StandingRow),
+    caseStage: stageOf(row as unknown as StandingRow),
     categories: rows(categories).map((category) => ({
       slug: category.slug as string,
       nameEn: category.name_en as string,
@@ -564,10 +637,217 @@ export async function getPublicEntry(db: D1Database, id: number, cipher: NameCip
       id: update.id as number,
       date: update.update_date as string,
       kind: update.kind as string,
+      kindLabel: updateKindLabel(update.kind as string),
+      caseStage: isCaseStage(update.case_stage) ? update.case_stage : null,
+      caseStageLabel: CASE_STAGES.find((stage) => stage.value === update.case_stage)?.label ?? null,
       summaryEn: update.summary_en as string,
       summaryMl: str(update.summary_ml),
       sourceUrl: (update.source_url as string | null) ?? null,
     })),
     people: await publicPeople(db, [id], cipher),
+  };
+}
+
+/* ------------------------------------------------ section views (step 6) */
+
+/** Public and counted: retracted entries stay readable but never count (project plan). */
+const COUNTED_ENTRY_SQL = `${VERIFIED_ENTRY_SQL} AND i.accuracy != 'retracted'`;
+
+/** One bar of a ranked or ordered bar list. */
+export interface BarItem {
+  key: string;
+  label: string;
+  value: number;
+  /** The value as shown: a count or a rupee amount. */
+  text: string;
+}
+
+export interface SpendingRow {
+  id: number;
+  path: string;
+  headline: string;
+  date: string | null;
+  item: string | null;
+  amount: number | null;
+  amountText: string | null;
+  office: string | null;
+  sanctionOrder: string | null;
+  approvedBy: string | null;
+}
+
+export type CategorySection =
+  | { kind: "corruption"; cases: number; rupeesInvolved: number; amountsReported: number; byStep: BarItem[] }
+  | { kind: "favouritism"; favours: number; confirmed: number; rupeesValue: number; byType: BarItem[]; byLink: BarItem[] }
+  | { kind: "wasteful"; items: number; rupeesSpent: number; byItem: BarItem[]; byOffice: BarItem[]; rows: SpendingRow[] };
+
+interface SectionRow extends StandingRow {
+  id: number;
+  headline_en: string;
+  sort_date: string | null;
+  fields_json: string | null;
+}
+
+/** Counted entries carrying a category, with that category's field values, newest first. */
+async function categoryEntries(db: D1Database, slug: string): Promise<{ fields: FieldDefinition[]; rows: (SectionRow & { values: FieldValues })[] }> {
+  const category = await db.prepare(`SELECT extra_fields FROM categories WHERE slug = ?`).bind(slug).first<{ extra_fields: string }>();
+  if (!category) return { fields: [], rows: [] };
+  const { results } = await db
+    .prepare(
+      `SELECT i.id, i.headline_en, ${SORT_DATE_SQL} AS sort_date,
+              json_extract(i.category_fields, '$."' || ?1 || '"') AS fields_json, ${STANDING_COLUMNS}
+       FROM incidents i
+       WHERE ${COUNTED_ENTRY_SQL} AND EXISTS (
+         SELECT 1 FROM incident_categories xc JOIN categories xcc ON xcc.id = xc.category_id
+         WHERE xc.incident_id = i.id AND xcc.slug = ?1)
+       ORDER BY sort_date DESC, i.id DESC`,
+    )
+    .bind(slug)
+    .all<SectionRow>();
+  return {
+    fields: parseExtraFields(slug, category.extra_fields),
+    rows: results.map((row) => ({ ...row, values: row.fields_json ? (JSON.parse(row.fields_json) as FieldValues) : {} })),
+  };
+}
+
+function optionLabel(fields: FieldDefinition[], key: string, value: unknown): string | null {
+  if (typeof value !== "string" || !value) return null;
+  return fields.find((field) => field.key === key)?.options?.find((option) => option.value === value)?.label ?? value;
+}
+
+function amountOf(values: FieldValues, key: string): number | null {
+  const value = values[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * Totals per option of a select field, in the field's option order (the
+ * order the category defines), with "Not reported" last. Counts entries, or
+ * sums an amount when `amountKey` is given.
+ */
+function tally(
+  fields: FieldDefinition[],
+  rows: readonly { values: FieldValues }[],
+  key: string,
+  amountKey?: string,
+): BarItem[] {
+  const options = fields.find((field) => field.key === key)?.options ?? [];
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    const value = typeof row.values[key] === "string" ? (row.values[key] as string) : "";
+    const add = amountKey ? (amountOf(row.values, amountKey) ?? 0) : 1;
+    totals.set(value, (totals.get(value) ?? 0) + add);
+  }
+  const items: BarItem[] = options.map((option) => {
+    const value = totals.get(option.value) ?? 0;
+    return { key: option.value, label: option.label, value, text: amountKey ? formatRupees(value) : formatCount(value) };
+  });
+  const missing = totals.get("") ?? 0;
+  if (missing > 0) items.push({ key: "", label: "Not reported", value: missing, text: amountKey ? formatRupees(missing) : formatCount(missing) });
+  return items.filter((item) => item.value > 0).sort((a, b) => b.value - a.value);
+}
+
+/** Corruption: how many cases stand at each stage, and the amounts involved. */
+export async function corruptionSection(db: D1Database): Promise<CategorySection> {
+  const { rows } = await categoryEntries(db, CORRUPTION_SLUG);
+  const counts = new Map<number, number>();
+  let rupeesInvolved = 0;
+  let amountsReported = 0;
+  for (const row of rows) {
+    const stage = currentCaseStage(row.initial_stage, row.latest_stage);
+    const step = CASE_STAGES.find((option) => option.value === stage)?.step ?? 1;
+    counts.set(step, (counts.get(step) ?? 0) + 1);
+    const amount = amountOf(row.values, "rupees_involved");
+    if (amount !== null) {
+      rupeesInvolved += amount;
+      amountsReported += 1;
+    }
+  }
+  return {
+    kind: "corruption",
+    cases: rows.length,
+    rupeesInvolved,
+    amountsReported,
+    // In stage order, not ranked: the point is where cases stall.
+    byStep: CASE_STEPS.map(({ step, label }) => {
+      const value = counts.get(step) ?? 0;
+      return { key: String(step), label, value, text: formatCount(value) };
+    }),
+  };
+}
+
+/** Favouritism & Nepotism: favours by type and by the beneficiary's link. */
+export async function favouritismSection(db: D1Database): Promise<CategorySection> {
+  const { fields, rows } = await categoryEntries(db, FAVOURITISM_SLUG);
+  return {
+    kind: "favouritism",
+    favours: rows.length,
+    confirmed: rows.filter((row) => typeof row.values.confirmed_by === "string" && row.values.confirmed_by).length,
+    rupeesValue: rows.reduce((sum, row) => sum + (amountOf(row.values, "rupees_value") ?? 0), 0),
+    byType: tally(fields, rows, "favour_type"),
+    byLink: tally(fields, rows, "beneficiary_link"),
+  };
+}
+
+/** Rows shown in the wasteful-spending table: the newest this many. */
+export const SPENDING_TABLE_LIMIT = 50;
+
+/** Wasteful Spending: ₹ by item and by office, and each item with its sanction order. */
+export async function wastefulSpendingSection(db: D1Database): Promise<CategorySection> {
+  const { fields, rows } = await categoryEntries(db, WASTEFUL_SPENDING_SLUG);
+  return {
+    kind: "wasteful",
+    items: rows.length,
+    rupeesSpent: rows.reduce((sum, row) => sum + (amountOf(row.values, "rupees_spent") ?? 0), 0),
+    byItem: tally(fields, rows, "item", "rupees_spent"),
+    byOffice: tally(fields, rows, "beneficiary_office", "rupees_spent"),
+    rows: rows.slice(0, SPENDING_TABLE_LIMIT).map((row) => {
+      const amount = amountOf(row.values, "rupees_spent");
+      const number = typeof row.values.sanction_order_number === "string" ? row.values.sanction_order_number : null;
+      const date = typeof row.values.sanction_order_date === "string" ? formatDate(row.values.sanction_order_date) : null;
+      return {
+        id: row.id,
+        path: entryPath(row.id, row.headline_en),
+        headline: row.headline_en,
+        date: row.sort_date,
+        item: optionLabel(fields, "item", row.values.item),
+        amount,
+        amountText: amount === null ? null : formatRupees(amount),
+        office: optionLabel(fields, "beneficiary_office", row.values.beneficiary_office),
+        sanctionOrder: number && date ? `${number}, ${date}` : (number ?? (date ? `Dated ${date}` : null)),
+        approvedBy: typeof row.values.approved_by === "string" ? row.values.approved_by : null,
+      };
+    }),
+  };
+}
+
+/** The section view for a category's page, when it has one. */
+export async function categorySection(db: D1Database, slug: string): Promise<CategorySection | null> {
+  switch (slug) {
+    case CORRUPTION_SLUG:
+      return corruptionSection(db);
+    case FAVOURITISM_SLUG:
+      return favouritismSection(db);
+    case WASTEFUL_SPENDING_SLUG:
+      return wastefulSpendingSection(db);
+    default:
+      return null;
+  }
+}
+
+/** Entries tagged "fiscal stress" that count, and the newest few, for the state finances page. */
+export async function fiscalStressEntries(db: D1Database, limit = 5): Promise<{ total: number; latest: PublicEntryCard[] }> {
+  const [count, rows] = await db.batch([
+    db.prepare(`SELECT count(*) AS total FROM incidents i WHERE ${COUNTED_ENTRY_SQL} AND i.fiscal_stress = 1`),
+    db
+      .prepare(
+        `SELECT ${CARD_COLUMNS} FROM incidents i ${CARD_JOINS}
+         WHERE ${COUNTED_ENTRY_SQL} AND i.fiscal_stress = 1
+         ORDER BY sort_date DESC, i.id DESC LIMIT ?`,
+      )
+      .bind(limit),
+  ]);
+  return {
+    total: (count.results[0] as { total: number }).total,
+    latest: (rows.results as CardRow[]).map(toCard),
   };
 }

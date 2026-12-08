@@ -3,23 +3,31 @@ import { Link } from "react-router";
 import { Chip } from "@/components/base/badges/chip";
 import { formatDate } from "@/lib/format";
 import type { PublicEntryCard } from "@/lib/server/public-queries.server";
+import type { StandingFlag } from "@/lib/standing";
 import { cx } from "@/utils/cx";
 
 /** Labels that change how an entry should be read: shown on cards and the entry page. */
 export function EntryFlags({
   accuracy,
   politicalAllegation,
+  standing = [],
+  fiscalStress = false,
   className,
 }: {
   accuracy: string;
   politicalAllegation: boolean;
+  /** "Alleged" wording or a court's decision, for corruption and favouritism entries. */
+  standing?: readonly StandingFlag[];
+  fiscalStress?: boolean;
   className?: string;
 }) {
-  const flags: { label: string; color: "rose" | "yellow" | "cyan" }[] = [];
+  const flags: { label: string; color: "rose" | "yellow" | "cyan" | "soft" }[] = [];
   if (accuracy === "retracted") flags.push({ label: "Retracted", color: "rose" });
   if (accuracy === "disputed") flags.push({ label: "Disputed by government", color: "yellow" });
   if (accuracy === "corrected") flags.push({ label: "Corrected", color: "cyan" });
   if (politicalAllegation) flags.push({ label: "Allegation", color: "yellow" });
+  for (const flag of standing) flags.push({ label: flag.label, color: flag.tone === "alleged" ? "yellow" : "soft" });
+  if (fiscalStress) flags.push({ label: "Fiscal stress", color: "soft" });
   if (flags.length === 0) return null;
   return (
     <span className={cx("flex flex-wrap gap-1.5", className)}>
@@ -76,7 +84,12 @@ export function EntryCard({ entry, headingLevel = 2 }: { entry: PublicEntryCard;
         </Link>
       </Heading>
       {entry.summary ? <p className="line-clamp-2 text-body-regular text-text-secondary">{entry.summary}</p> : null}
-      <EntryFlags accuracy={entry.accuracy} politicalAllegation={entry.politicalAllegation} />
+      <EntryFlags
+        accuracy={entry.accuracy}
+        politicalAllegation={entry.politicalAllegation}
+        standing={entry.standing}
+        fiscalStress={entry.fiscalStress}
+      />
     </article>
   );
 }

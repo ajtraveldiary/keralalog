@@ -7,6 +7,7 @@ import { EntryForm } from "@/components/admin/entry-form";
 import { EvidencePanel } from "@/components/admin/evidence-panel";
 import { PeoplePanel } from "@/components/admin/people-panel";
 import { StatusChip } from "@/components/admin/status-chip";
+import { UpdatesPanel } from "@/components/admin/updates-panel";
 import { Button } from "@/components/base/buttons/button";
 import { toast } from "@/components/base/toast/toast";
 import { getAdminUser } from "@/lib/server/admin-context.server";
@@ -24,7 +25,10 @@ import { nameCipherFromEnv } from "@/lib/server/name-cipher.server";
 import { listPeople, namedInEntryText } from "@/lib/server/private/people.server";
 import { isPubliclyVerified } from "@/lib/server/public-queries.server";
 import { loadReferenceData } from "@/lib/server/reference.server";
+import { listUpdates } from "@/lib/server/updates.server";
 import { pageMeta } from "@/lib/site";
+import { CORRUPTION_SLUG } from "@/lib/entry-vocabulary";
+import { currentCaseStage } from "@/lib/standing";
 
 export function meta({ loaderData }: Route.MetaArgs) {
   return pageMeta(loaderData ? `Entry #${loaderData.entry.id}` : "Entry");
@@ -48,12 +52,20 @@ async function loadEntry(id: number) {
 export async function loader({ params }: Route.LoaderArgs) {
   const id = entryId(params);
   const names = await nameCipherFromEnv(env, import.meta.env.DEV);
-  const [entry, reference, people] = await Promise.all([loadEntry(id), loadReferenceData(env.DB), listPeople(env.DB, names, { incidentId: id })]);
+  const [entry, reference, people, updates] = await Promise.all([
+    loadEntry(id),
+    loadReferenceData(env.DB),
+    listPeople(env.DB, names, { incidentId: id }),
+    listUpdates(env.DB, id),
+  ]);
   const missing = checkReadiness(
     entry.input,
     entry.evidence.map((item) => item.type),
   );
   const { headlineEn, summaryEn, summaryMl, backgroundNote, govtResponse } = entry.input;
+  const corruption = reference.categories.find((category) => category.slug === CORRUPTION_SLUG);
+  const isCorruption = corruption !== undefined && entry.input.categoryIds.includes(corruption.id);
+  const latestStage = [...updates].reverse().find((update) => update.caseStage !== null)?.caseStage;
   return {
     entry,
     reference,
@@ -62,7 +74,17 @@ export async function loader({ params }: Route.LoaderArgs) {
     people,
     namesOff: names === null,
     namesStandIn: names?.standIn ?? false,
-    namedInText: namedInEntryText(people, [headlineEn, summaryEn, summaryMl, backgroundNote, govtResponse]),
+    namedInText: namedInEntryText(people, [
+      headlineEn,
+      summaryEn,
+      summaryMl,
+      backgroundNote,
+      govtResponse,
+      ...updates.flatMap((update) => [update.summaryEn, update.summaryMl]),
+    ]),
+    updates,
+    isCorruption,
+    currentStage: isCorruption ? currentCaseStage(entry.input.categoryFields[CORRUPTION_SLUG]?.case_stage, latestStage) : null,
   };
 }
 
@@ -187,6 +209,13 @@ export default function EditEntry({ loaderData, actionData }: Route.ComponentPro
       </section>
 
       <EvidencePanel entryId={entry.id} evidence={entry.evidence} />
+
+      <UpdatesPanel
+        entryId={entry.id}
+        updates={loaderData.updates}
+        isCorruption={loaderData.isCorruption}
+        currentStage={loaderData.currentStage}
+      />
 
       <PeoplePanel
         entryId={entry.id}

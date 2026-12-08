@@ -42,6 +42,7 @@ export function entryInput(overrides: Partial<EntryInput> = {}): EntryInput {
     accuracy: "reported",
     accuracyNote: null,
     politicalAllegation: false,
+    fiscalStress: false,
     stateResponsible: true,
     typeFields: {},
     categoryFields: {},

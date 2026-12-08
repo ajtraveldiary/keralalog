@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatCount, formatDate, formatRupees } from "./format";
+import { formatCount, formatDate, formatIndicatorValue, formatRupees } from "./format";
 
 describe("formatDate", () => {
   it("writes ISO dates and timestamps as day, short month and year", () => {
@@ -26,5 +26,17 @@ describe("formatRupees", () => {
 
   it("writes smaller amounts in full", () => {
     expect(formatRupees(45_000)).toBe("₹45,000");
+  });
+});
+
+describe("formatIndicatorValue", () => {
+  it("writes ₹ crore figures in crore, and in lakh crore from one lakh crore up", () => {
+    expect(formatIndicatorValue(2350, "rupees_crore")).toBe("₹2,350 crore");
+    expect(formatIndicatorValue(450_000, "rupees_crore")).toBe("₹4.5 lakh crore");
+  });
+
+  it("writes percentages and megawatts with their unit", () => {
+    expect(formatIndicatorValue(37.84, "percent")).toBe("37.84%");
+    expect(formatIndicatorValue(1200, "megawatts")).toBe("1,200 MW");
   });
 });

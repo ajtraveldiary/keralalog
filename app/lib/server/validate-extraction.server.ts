@@ -323,6 +323,7 @@ export function toEntryInput(extraction: Extraction, reference: ReferenceData): 
     accuracy: disputes ? "disputed" : "reported",
     accuracyNote: disputes ? `The government disputes the report${extraction.govt_response ? `: ${extraction.govt_response.trim()}` : "."}` : null,
     politicalAllegation: extraction.political_allegation_only,
+    fiscalStress: false,
     stateResponsible: extraction.state_responsible,
     typeFields,
     categoryFields,

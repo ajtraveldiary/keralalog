@@ -362,6 +362,12 @@ export function EntryForm({
           hint="The entry rests only on a politician's allegation, from any party, with no report or document behind it yet."
           defaultChecked={values?.politicalAllegation}
         />
+        <CheckboxField
+          name="fiscal_stress"
+          label="Fiscal stress"
+          hint="An effect of the state's finances on people: late salaries or pensions, welfare arrears, unpaid contractors, stalled projects. Listed beside the debt figures."
+          defaultChecked={values?.fiscalStress}
+        />
       </FieldGroup>
 
       <div className="flex flex-wrap items-center gap-3">

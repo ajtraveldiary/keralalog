@@ -24,7 +24,7 @@ function recordingQueue() {
   const sent: number[] = [];
   const queue: ArchiveQueue = {
     async sendBatch(messages: Iterable<MessageSendRequest<ArchiveMessage>>) {
-      for (const message of messages) sent.push(message.body.evidenceId);
+      for (const message of messages) if ("evidenceId" in message.body) sent.push(message.body.evidenceId);
     },
   };
   return { queue, sent };

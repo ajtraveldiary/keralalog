@@ -47,6 +47,8 @@ export interface EntryInput {
   accuracy: string;
   accuracyNote: string | null;
   politicalAllegation: boolean;
+  /** Effect of the state's finances on people (late salaries, arrears, unpaid contractors). */
+  fiscalStress: boolean;
   stateResponsible: boolean;
   typeFields: FieldValues;
   /** Keyed by category slug; only selected categories are kept. */
@@ -209,6 +211,7 @@ export function parseEntryForm(
       accuracy: errors.accuracy ? "reported" : accuracy,
       accuracyNote,
       politicalAllegation: checkbox(form, "political_allegation"),
+      fiscalStress: checkbox(form, "fiscal_stress"),
       stateResponsible: checkbox(form, "state_responsible"),
       typeFields: typeResult.values,
       categoryFields,

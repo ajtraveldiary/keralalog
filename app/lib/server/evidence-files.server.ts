@@ -73,10 +73,13 @@ export async function withStoredPoster<T>(
   }
 }
 
-/** Deletes a stored file unless another evidence row still points at it. */
+/** Deletes a stored file unless an evidence row or an official figure's source still points at it. */
 export async function deleteFileIfUnused(db: D1Database, files: R2Bucket, key: string | null): Promise<void> {
   if (!key) return;
-  const user = await db.prepare(`SELECT 1 FROM evidence WHERE file_key = ? LIMIT 1`).bind(key).first();
+  const user = await db
+    .prepare(`SELECT 1 FROM evidence WHERE file_key = ?1 UNION ALL SELECT 1 FROM indicator_sources WHERE file_key = ?1 LIMIT 1`)
+    .bind(key)
+    .first();
   if (!user) await files.delete(key);
 }
 

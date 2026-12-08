@@ -29,3 +29,23 @@ export function formatRupees(value: number): string {
   if (Math.abs(value) >= LAKH) return `₹${oneDecimal.format(value / LAKH)} lakh`;
   return `₹${countFormat.format(value)}`;
 }
+
+const twoDecimals = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 2 });
+
+/**
+ * An official figure in its unit (indicators.unit). Rupee figures are stored
+ * in ₹ crore, as budget papers print them: 450000 → "₹4.5 lakh crore",
+ * 2350 → "₹2,350 crore".
+ */
+export function formatIndicatorValue(value: number, unit: string): string {
+  switch (unit) {
+    case "rupees_crore":
+      return Math.abs(value) >= 100_000 ? `₹${twoDecimals.format(value / 100_000)} lakh crore` : `₹${twoDecimals.format(value)} crore`;
+    case "percent":
+      return `${twoDecimals.format(value)}%`;
+    case "megawatts":
+      return `${twoDecimals.format(value)} MW`;
+    default:
+      return twoDecimals.format(value);
+  }
+}

@@ -91,7 +91,7 @@ export function PeoplePanel({
 
       {namedInText.length > 0 ? (
         <p role="alert" className="text-body-2-regular text-text-error-primary">
-          The headline or a summary names {namedInText.map((person) => person.role).join(", ")}. Names belong here only: describe people in
+          The headline, a summary or an update names {namedInText.map((person) => person.role).join(", ")}. Names belong here only: describe people in
           the entry text by role, age and place.
         </p>
       ) : null}

@@ -218,3 +218,98 @@ export type HarmNumberKey = (typeof HARM_NUMBER_FIELDS)[number]["key"];
  * swearing-in date is recorded here from the official notification.
  */
 export const GOVERNMENT_TOOK_OFFICE = "2026-05-01";
+
+/* ------------------------------------------------- step 6: special categories */
+
+/** Slugs of the categories with their own fields, stages and section views (migration 0003). */
+export const CORRUPTION_SLUG = "corruption";
+export const FAVOURITISM_SLUG = "favouritism-nepotism";
+export const WASTEFUL_SPENDING_SLUG = "wasteful-spending";
+export const STATE_FINANCES_SLUG = "debt-state-finances";
+
+/**
+ * Corruption case stages (project plan, "Corruption"), in order. The last
+ * step has three outcomes, so a court's decision can be told apart from a
+ * case closed without one. Values match migrations/0008 (updates.case_stage
+ * and the corruption category's `case_stage` field).
+ */
+export const CASE_STAGE_VALUES = ["allegation", "inquiry", "fir", "chargesheet", "convicted", "acquitted", "closed"] as const;
+export type CaseStage = (typeof CASE_STAGE_VALUES)[number];
+
+export const CASE_STAGES: (Option<CaseStage> & { step: 1 | 2 | 3 | 4 | 5 })[] = [
+  { value: "allegation", label: "Allegation reported", step: 1 },
+  { value: "inquiry", label: "Complaint or Vigilance inquiry", step: 2 },
+  { value: "fir", label: "FIR registered", step: 3 },
+  { value: "chargesheet", label: "Chargesheet filed", step: 4 },
+  { value: "convicted", label: "Convicted", step: 5 },
+  { value: "acquitted", label: "Acquitted", step: 5 },
+  { value: "closed", label: "Closed without a verdict", step: 5 },
+];
+
+/** The five steps a case passes through, for the "cases by stage" view. */
+export const CASE_STEPS = [
+  { step: 1, label: "Allegation reported" },
+  { step: 2, label: "Complaint or inquiry" },
+  { step: 3, label: "FIR registered" },
+  { step: 4, label: "Chargesheet filed" },
+  { step: 5, label: "Verdict or closure" },
+] as const;
+
+export function isCaseStage(value: unknown): value is CaseStage {
+  return typeof value === "string" && (CASE_STAGE_VALUES as readonly string[]).includes(value);
+}
+
+export function caseStageLabel(stage: CaseStage): string {
+  return CASE_STAGES.find((option) => option.value === stage)?.label ?? stage;
+}
+
+/**
+ * Kinds of follow-up on an entry's timeline. `follow_up` is what "Read a
+ * link" saves; the favouritism kinds are the plan's backdoor-appointment
+ * follow-ups. Checked in the Worker (updates.kind has no CHECK list, so new
+ * kinds need no migration).
+ */
+export const UPDATE_KIND_VALUES = [
+  "follow_up",
+  "case_stage",
+  "inquiry_report",
+  "government_action",
+  "court_order",
+  "official_finding",
+  "appointment_cancelled",
+  "court_challenge",
+  "regularised",
+  "rank_list_complaint",
+] as const;
+export type UpdateKind = (typeof UPDATE_KIND_VALUES)[number];
+
+export const UPDATE_KINDS: Option<UpdateKind>[] = [
+  { value: "follow_up", label: "Follow-up report" },
+  { value: "case_stage", label: "Case stage change" },
+  { value: "inquiry_report", label: "Inquiry report" },
+  { value: "government_action", label: "Government action" },
+  { value: "court_order", label: "Court order" },
+  { value: "official_finding", label: "Official finding" },
+  { value: "appointment_cancelled", label: "Appointment cancelled" },
+  { value: "court_challenge", label: "Court challenge" },
+  { value: "regularised", label: "Appointment regularised" },
+  { value: "rank_list_complaint", label: "PSC rank-list holders' complaint" },
+];
+
+export function updateKindLabel(kind: string): string {
+  return UPDATE_KINDS.find((option) => option.value === kind)?.label ?? "Update";
+}
+
+/** Units of official figures (indicators.unit). */
+export const INDICATOR_UNIT_VALUES = ["rupees_crore", "percent", "count", "megawatts"] as const;
+export type IndicatorUnit = (typeof INDICATOR_UNIT_VALUES)[number];
+
+export const INDICATOR_UNITS: Option<IndicatorUnit>[] = [
+  { value: "rupees_crore", label: "₹ crore" },
+  { value: "percent", label: "Per cent" },
+  { value: "count", label: "Count" },
+  { value: "megawatts", label: "Megawatts" },
+];
+
+export const INDICATOR_TOPIC_VALUES = ["state_finances", "public_services"] as const;
+export type IndicatorTopic = (typeof INDICATOR_TOPIC_VALUES)[number];

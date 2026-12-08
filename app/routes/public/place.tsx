@@ -8,9 +8,18 @@ import { env } from "cloudflare:workers";
 
 import type { Route } from "./+types/place";
 import { Breadcrumb, BreadcrumbItem } from "@/components/base/breadcrumb/breadcrumb";
+import { CategorySection } from "@/components/site/category-section";
 import { EntryList, pageFromUrl } from "@/components/site/entry-list";
 import { PublicError } from "@/components/site/public-error";
-import { findPublicPlace, listPublicEntries } from "@/lib/server/public-queries.server";
+import { StateFinanceFigures } from "@/components/site/state-finance-figures";
+import { STATE_FINANCES_SLUG } from "@/lib/entry-vocabulary";
+import { publicStateFinanceFigures } from "@/lib/server/indicators.server";
+import {
+  categorySection,
+  findPublicPlace,
+  fiscalStressEntries,
+  listPublicEntries,
+} from "@/lib/server/public-queries.server";
 import { pageMeta, PUBLIC_CACHE_CONTROL } from "@/lib/site";
 
 const KINDS = {
@@ -21,13 +30,22 @@ const KINDS = {
 
 export async function loader({ request, params }: Route.LoaderArgs) {
   const url = new URL(request.url);
-  const section = url.pathname.split("/")[1] as keyof typeof KINDS;
-  const config = KINDS[section];
+  const listKind = url.pathname.split("/")[1] as keyof typeof KINDS;
+  const config = KINDS[listKind];
   if (!config) throw data("Not found", { status: 404 });
   const place = await findPublicPlace(env.DB, config.kind, params.slug);
   if (!place) throw data("Not found", { status: 404 });
-  const result = await listPublicEntries(env.DB, { [config.filter]: place.id }, pageFromUrl(url));
-  return { place, noun: config.noun, kind: config.kind, result };
+  const page = pageFromUrl(url);
+  const isCategory = config.kind === "category";
+  // The special categories' own views (build plan step 6), on their first page only.
+  const [result, section, finances] = await Promise.all([
+    listPublicEntries(env.DB, { [config.filter]: place.id }, page),
+    isCategory && page === 1 ? categorySection(env.DB, place.slug) : null,
+    isCategory && page === 1 && place.slug === STATE_FINANCES_SLUG
+      ? Promise.all([publicStateFinanceFigures(env.DB), fiscalStressEntries(env.DB)]).then(([figures, fiscalStress]) => ({ figures, fiscalStress }))
+      : null,
+  ]);
+  return { place, noun: config.noun, kind: config.kind, result, section, finances };
 }
 
 export function headers() {
@@ -49,7 +67,7 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
 }
 
 export default function PlacePage({ loaderData }: Route.ComponentProps) {
-  const { place, kind, result } = loaderData;
+  const { place, kind, result, section, finances } = loaderData;
   return (
     <div className="flex flex-col gap-6">
       <header className="flex flex-col gap-3">
@@ -69,7 +87,17 @@ export default function PlacePage({ loaderData }: Route.ComponentProps) {
           ) : null}
         </h1>
       </header>
-      <EntryList result={result} empty="No verified entries yet." label={`${place.nameEn} entries`} />
+      {section ? <CategorySection section={section} /> : null}
+      {finances ? <StateFinanceFigures figures={finances.figures} fiscalStress={finances.fiscalStress} /> : null}
+      {section || finances ? (
+        <h2 className="text-title-3-semibold text-text-primary">Entries</h2>
+      ) : null}
+      <EntryList
+        result={result}
+        empty="No verified entries yet."
+        label={`${place.nameEn} entries`}
+        headingLevel={section || finances ? 3 : 2}
+      />
     </div>
   );
 }
